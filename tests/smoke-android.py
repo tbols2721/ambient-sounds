@@ -64,9 +64,11 @@ def select_prior_sound(text):
     # for signed upgrade verification; future library versions use the modal.
     try:
         node=wait_text(text,seconds=5,widget="android.widget.RadioButton")
-        tap_node(node);assert sound(text).get("checked")=="true"
     except AssertionError:
         select_sound("Deep rail" if text=="Train interior" else text)
+        return False
+    tap_node(node);assert sound(text).get("checked")=="true"
+    return True
 def screen_size():
     image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
     assert image.startswith(b"\x89PNG\r\n\x1a\n")
@@ -101,8 +103,42 @@ def ensure_control(label,widget):
         except AssertionError:pass
         swipe_scroll(True)
     raise AssertionError("Full 48dp control not reachable: "+label)
-def move_level(label,pattern):
-    bar=ensure_control(label,"android.widget.SeekBar")
+def legacy_level_control(label):
+    # The already-published v0.1.0 uses a tall vertical ScrollView containing
+    # full-width sliders. A large center swipe can overshoot a slider or start
+    # on it. Walk short vertical steps in its empty outer padding instead.
+    # Do not apply this legacy-only path to the new app's viewport assertions.
+    for attempt in range(12):
+        tree=xml();nodes=list(tree.iter("node"))
+        scroll=next(n for n in nodes if n.get("class")=="android.widget.ScrollView")
+        sx1,sy1,sx2,sy2=map(int,re.findall(r"\d+",scroll.get("bounds","")))
+        bar=next((n for n in nodes if n.get("class")=="android.widget.SeekBar" and n.get("content-desc")==label),None)
+        direction=1
+        if bar is not None:
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",bar.get("bounds","")))
+            w,h=hit_bounds(bar)
+            top=sy1+(sy2-sy1)//10;bottom=sy2-(sy2-sy1)//10
+            print(f"Legacy {label}: attempt={attempt} bounds={bar.get('bounds')} viewport={scroll.get('bounds')} dp={w:.1f}x{h:.1f}")
+            if w>=47 and h>=47 and y1>=top and y2<=bottom:
+                if CAPTURE:
+                    CAPTURE.mkdir(parents=True,exist_ok=True)
+                    (CAPTURE/("legacy-"+label.lower()+".xml")).write_bytes(ET.tostring(tree,encoding="utf-8"))
+                    screenshot("legacy-"+label.lower())
+                return bar
+            if y1<top:direction=-1
+        else:
+            print(f"Legacy {label}: attempt={attempt} not visible; viewport={scroll.get('bounds')}")
+        x=sx1+max(1,(sx2-sx1)//50)
+        mid=sy1+(sy2-sy1)//2;step=max(1,(sy2-sy1)//5)
+        adb("shell","input","swipe",str(x),str(mid+direction*step//2),str(x),str(mid-direction*step//2),"450")
+        time.sleep(.4)
+    if CAPTURE:
+        CAPTURE.mkdir(parents=True,exist_ok=True)
+        (CAPTURE/("legacy-"+label.lower()+"-unreachable.xml")).write_bytes(ET.tostring(tree,encoding="utf-8"))
+        screenshot("legacy-"+label.lower()+"-unreachable")
+    raise AssertionError("Legacy 48dp control not reachable: "+label)
+def move_level(label,pattern,legacy=False):
+    bar=legacy_level_control(label) if legacy else ensure_control(label,"android.widget.SeekBar")
     check_hit(bar)
     x1,y1,x2,y2=map(int,re.findall(r"\d+",bar.get("bounds","")))
     # Native SeekBar input near the 70% mark. Derive from actual UI bounds.
@@ -163,9 +199,10 @@ if __name__=="__main__":
     if a.previous_apk:
         adb("install",a.previous_apk)
         launch();wait_text("Play")
-        select_prior_sound("Train interior")
-        prior_volume=move_level("Volume",r"(?:Volume · )?[5-8]\d%").split(" · ")[-1]
-        prior_bass=move_level("Bass",r"(?:Bass · )?\+[2-3]\.\d dB").split(" · ")[-1]
+        legacy=select_prior_sound("Train interior")
+        prior_volume=move_level("Volume",r"(?:Volume · )?[5-8]\d%",legacy=legacy).split(" · ")[-1]
+        prior_bass=move_level("Bass",r"(?:Bass · )?\+[2-3]\.\d dB",legacy=legacy).split(" · ")[-1]
+        print(f"Previous signed settings set: Train selection, volume={prior_volume}, bass={prior_bass}")
         adb("shell","am","force-stop",P)
         wait_fg(False)
     adb("install","-r",a.apk)
