@@ -35,9 +35,30 @@ def tap_node(node):
 def tap(text):
     tap_node(wait_text(text))
 def sound(text):return wait_text(text,widget="android.widget.RadioButton")
-def select_sound(text):
-    tap_node(sound(text))
+def category_for(text):
+    if text.startswith("Aircraft"):return "Aircraft"
+    if text.startswith("Train"):return "Train"
+    return "Noise"
+def open_library(category):
+    node=wait_text(category,widget="android.widget.Button");check_hit(node);tap_node(node)
+    wait_text(category+" sounds")
+def assert_selected_sound(text):
+    wait_text(text,widget="android.widget.TextView")
+    open_library(category_for(text))
     assert sound(text).get("checked")=="true","Sound selection did not become checked"
+    tap("Close")
+def select_sound(text):
+    open_library(category_for(text))
+    node=sound(text);check_hit(node);tap_node(node)
+    assert_selected_sound(text)
+def select_prior_sound(text):
+    # v0.1.0 used the direct radio list. Keep the actual legacy entry point
+    # for signed upgrade verification; future library versions use the modal.
+    try:
+        node=wait_text(text,seconds=5,widget="android.widget.RadioButton")
+        tap_node(node);assert sound(text).get("checked")=="true"
+    except AssertionError:
+        select_sound(text)
 def screen_size():
     image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
     assert image.startswith(b"\x89PNG\r\n\x1a\n")
@@ -134,7 +155,7 @@ if __name__=="__main__":
     if a.previous_apk:
         adb("install",a.previous_apk)
         launch();wait_text("Play")
-        select_sound("Train interior")
+        select_prior_sound("Train interior")
         adb("shell","am","force-stop",P)
         wait_fg(False)
     adb("install","-r",a.apk)
@@ -143,20 +164,30 @@ if __name__=="__main__":
     launch();wait_text("Play")
     screenshot("01-ready")
     if a.previous_apk:
-        assert sound("Train interior").get("checked")=="true","Previous signed app settings lost on upgrade"
+        assert_selected_sound("Train interior")
     check_hit(wait_text("Play",widget="android.widget.Button"))
+    open_library("Train");check_hit(sound("Train interior"));screenshot("02-library");tap("Close")
     for name in ("Aircraft cabin","White noise","Pink noise","Brown noise","Train interior"):
-        check_hit(sound(name));select_sound(name)
+        select_sound(name)
+    pin=wait_text("Pin current sound as favorite",widget="android.widget.Button");check_hit(pin);tap_node(pin)
+    wait_text("Select favorite: Train interior",widget="android.widget.Button")
+    screenshot("03-favorite")
+    select_sound("Aircraft cabin")
+    tap("Select favorite: Train interior");assert_selected_sound("Train interior")
+    assert not fg(),"Selecting a favorite must not start playback"
+    tap("Remove current favorite")
+    assert not any(n.get("content-desc","").startswith("Select favorite:") for n in xml().iter("node")),"Removed favorite still pinned"
+    tap("Pin current sound as favorite");wait_text("Select favorite: Train interior")
     volume=move_level("Volume",r"(?:[5-8]\d)%")
     bass=move_level("Bass",r"\+[2-3]\.\d dB")
-    screenshot("02-levels")
+    screenshot("04-levels")
     scroll_top()
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
-    screenshot("03-playing")
+    screenshot("05-playing")
     choose_timer()
-    screenshot("04-timer")
+    screenshot("06-timer")
     assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
-    rotate(True);wait_text("Stop");wait_fg(True);screenshot("05-landscape")
+    rotate(True);wait_text("Stop");wait_fg(True);screenshot("07-landscape")
     rotate(False);wait_text("Stop");wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_HOME")
     time.sleep(3);wait_fg(True)
@@ -164,11 +195,12 @@ if __name__=="__main__":
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard");launch();wait_text("Stop")
     tap("Stop");wait_text("Play");wait_fg(False)
-    screenshot("06-stopped")
+    screenshot("08-stopped")
     assert not any((n.get("text") or "").startswith("Stops in ") for n in xml().iter("node")),"Stop did not clear timer"
     adb("shell","am","force-stop",P);time.sleep(1);wait_fg(False)
     launch();wait_text("Play")
-    train=sound("Train interior");assert train.get("checked")=="true","Sound setting not retained"
+    assert_selected_sound("Train interior")
+    wait_text("Select favorite: Train interior",widget="android.widget.Button")
     ensure_control("Volume","android.widget.SeekBar")
     assert any(n.get("text")==volume for n in xml().iter("node")),"Volume not retained"
     ensure_control("Bass","android.widget.SeekBar")
@@ -178,7 +210,7 @@ if __name__=="__main__":
     original_scale=adb("shell","settings","get","system","font_scale").strip()
     try:
         adb("shell","settings","put","system","font_scale","1.5");time.sleep(1);launch()
-        check_hit(wait_text("Play",widget="android.widget.Button"));screenshot("07-large-text")
+        check_hit(wait_text("Play",widget="android.widget.Button"));screenshot("09-large-text")
         assert not fg(),"Unexpected playback after font configuration change"
     finally:
         if original_scale=="null":adb("shell","settings","delete","system","font_scale")
@@ -186,11 +218,21 @@ if __name__=="__main__":
         time.sleep(1);launch();wait_text("Play")
     assert not fg(),"Unexpected restart"
     adb("shell","cmd","uimode","night","no");time.sleep(.5);launch();wait_text("Play")
-    screenshot("08-system-light")
+    screenshot("10-system-light")
     assert not fg(),"Unexpected playback after light system setting"
     adb("shell","cmd","uimode","night","yes");time.sleep(.5);launch();wait_text("Play")
-    screenshot("09-system-dark")
+    screenshot("11-system-dark")
     assert not fg(),"Unexpected playback after dark system setting"
+    # Also exercise a 393dp phone-size viewport, using only this disposable emulator.
+    try:
+        adb("shell","wm","size","393x852");adb("shell","wm","density","160");time.sleep(1);launch()
+        check_hit(wait_text("Play",widget="android.widget.Button"))
+        wait_text("Select favorite: Train interior")
+        assert screen_size()==(393,852),"393dp emulator viewport did not apply"
+        screenshot("12-wide-phone")
+        assert not fg(),"Unexpected playback after display-size change"
+    finally:
+        adb("shell","wm","size","reset");adb("shell","wm","density","reset");time.sleep(1);launch();wait_text("Play")
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
     adb("shell","am","force-stop",P);wait_fg(False)
     adb("shell","rm","-f",UI_PATH)

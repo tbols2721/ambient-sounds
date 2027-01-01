@@ -1,6 +1,7 @@
 package io.github.tbols2721.ambientsounds;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.*;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -24,10 +25,10 @@ public final class MainActivity extends Activity {
             CRIMSON=0xffad2635, CRIMSON_DARK=0xff8e1b2a, TRACK=0xff71757d;
     private static final Typeface MEDIUM=Typeface.create("sans-serif-medium",Typeface.NORMAL);
     private static final Typeface NUMERIC=Typeface.create("monospace",Typeface.NORMAL);
-    private final EnumMap<Ambience.Sound,RadioButton> soundButtons=new EnumMap<>(Ambience.Sound.class);
+    private final EnumMap<SoundLibrary.Category,Button> categoryButtons=new EnumMap<>(SoundLibrary.Category.class);
     private Prefs prefs;
     private PlaybackService playback;
-    private Button toggle;
+    private Button toggle,favoritePin,favoriteShortcut;
     private TextView selectedSound,stateText,timerText;
     private View statusLight;
     private boolean bound;
@@ -87,12 +88,29 @@ public final class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title=text("Ambient Sounds",23,INK,MEDIUM);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        TextView offline=text("OFFLINE",10,MUTED,MEDIUM);
-        offline.setLetterSpacing(.12f);
-        offline.setPadding(dp(9),dp(5),dp(9),dp(5));
-        offline.setBackground(round(PANEL,12,BORDER));
-        header.addView(offline,new LinearLayout.LayoutParams(-2,-2));
+        favoritePin=new Button(this);
+        favoritePin.setAllCaps(false);favoritePin.setText("");
+        favoritePin.setContentDescription("Pin current sound as favorite");
+        favoritePin.setPadding(dp(11),dp(11),dp(11),dp(11));
+        favoritePin.setMinimumWidth(dp(48));favoritePin.setMinWidth(dp(48));
+        favoritePin.setMinimumHeight(dp(48));favoritePin.setMinHeight(dp(48));
+        favoritePin.setBackground(choiceBackground());
+        favoritePin.setCompoundDrawablesRelative(glyph(R.drawable.ic_star_outline,24,MUTED),null,null,null);
+        favoritePin.setOnClickListener(v->pinCurrent());
+        header.addView(favoritePin,new LinearLayout.LayoutParams(dp(48),dp(48)));
         content.addView(header);
+        favoriteShortcut=new Button(this);
+        favoriteShortcut.setAllCaps(false);favoriteShortcut.setTextColor(INK);
+        favoriteShortcut.setTypeface(MEDIUM);favoriteShortcut.setTextSize(14);
+        favoriteShortcut.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        favoriteShortcut.setPadding(dp(12),dp(6),dp(12),dp(6));
+        favoriteShortcut.setMinimumHeight(dp(48));favoriteShortcut.setMinHeight(dp(48));
+        favoriteShortcut.setCompoundDrawablePadding(dp(8));
+        favoriteShortcut.setBackground(choiceBackground());
+        favoriteShortcut.setCompoundDrawablesRelative(glyph(R.drawable.ic_star_filled,19,ACCENT),null,null,null);
+        favoriteShortcut.setOnClickListener(v->{Ambience.Sound favorite=prefs.favorite();if(favorite!=null)chooseSound(favorite);else updateFavorite();});
+        favoriteShortcut.setVisibility(View.GONE);
+        content.addView(favoriteShortcut,new LinearLayout.LayoutParams(-1,-2));
         gap(content,10);
 
         // At landscape/tablet widths use two equal panels. At large text
@@ -177,62 +195,100 @@ public final class MainActivity extends Activity {
 
     private void sounds(LinearLayout parent){
         LinearLayout box=card(parent,false);
-        box.addView(section("SOUND"));
+        box.addView(section("SOUND LIBRARY"));
         gap(box,7);
-        // Individual native RadioButtons retain checked accessibility state.
-        // Their shared selection is enforced across both rows by updateSelection.
-        LinearLayout vehicles=horizontal();
-        soundTile(vehicles,Ambience.Sound.AIRCRAFT,R.drawable.ic_aircraft,true,false);
-        soundTile(vehicles,Ambience.Sound.TRAIN,R.drawable.ic_train,true,true);
-        box.addView(vehicles,new LinearLayout.LayoutParams(-1,-2));
-        gap(box,7);
-        LinearLayout noise=horizontal();
-        soundTile(noise,Ambience.Sound.WHITE,R.drawable.ic_white,false,false);
-        soundTile(noise,Ambience.Sound.PINK,R.drawable.ic_pink,false,false);
-        soundTile(noise,Ambience.Sound.BROWN,R.drawable.ic_brown,false,true);
-        box.addView(noise,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout row=horizontal();
+        categoryTile(row,SoundLibrary.Category.TRAIN,R.drawable.ic_train,false);
+        categoryTile(row,SoundLibrary.Category.AIRCRAFT,R.drawable.ic_aircraft,false);
+        categoryTile(row,SoundLibrary.Category.NOISE,R.drawable.ic_white,true);
+        box.addView(row,new LinearLayout.LayoutParams(-1,-2));
     }
-    private void soundTile(LinearLayout row,Ambience.Sound sound,int icon,boolean vehicle,boolean last){
-        RadioButton tile=new RadioButton(this);
-        tile.setId(View.generateViewId());
-        tile.setText(sound.label);
-        tile.setTextColor(INK);
-        tile.setTextSize(vehicle?15:13);
-        tile.setAllCaps(false);
-        tile.setTypeface(MEDIUM);
-        tile.setGravity(Gravity.CENTER);
-        tile.setButtonDrawable((Drawable)null);
-        tile.setCompoundDrawablePadding(dp(5));
-        tile.setSingleLine(false);
+    private void categoryTile(LinearLayout row,SoundLibrary.Category category,int icon,boolean last){
+        Button tile=new Button(this);
+        tile.setText(category.title);
+        tile.setContentDescription("Browse "+category.title+" sounds");
+        tile.setTextColor(INK);tile.setTextSize(14);tile.setAllCaps(false);
+        tile.setTypeface(MEDIUM);tile.setGravity(Gravity.CENTER);
+        tile.setSingleLine(false);tile.setCompoundDrawablePadding(dp(5));
         tile.setPadding(dp(5),dp(8),dp(5),dp(8));
-        tile.setMinimumHeight(dp(vehicle?78:58));
-        tile.setMinHeight(dp(vehicle?78:58));
-        tile.setMinWidth(0);
+        tile.setMinimumHeight(dp(70));tile.setMinHeight(dp(70));tile.setMinWidth(0);
         tile.setBackground(choiceBackground());
-        tile.setCompoundDrawablesRelative(null,glyph(icon,vehicle?28:21,MUTED),null,null);
+        tile.setCompoundDrawablesRelative(null,glyph(icon,26,MUTED),null,null);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);
         if(!last)params.setMarginEnd(dp(6));
         row.addView(tile,params);
-        soundButtons.put(sound,tile);
-        tile.setOnClickListener(v->{
-            if(prefs.sound()!=sound){prefs.setSound(sound);refresh(false);}
-            updateSelection(sound);
-        });
+        categoryButtons.put(category,tile);
+        tile.setOnClickListener(v->showLibrary(category));
+    }
+    private void showLibrary(SoundLibrary.Category category){
+        // Native dialog owns focus, Back, dismissal and accessibility traversal.
+        // Actual catalog entries only; no fabricated future choices.
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout list=vertical();list.setPadding(dp(12),dp(4),dp(12),dp(6));
+        scroll.addView(list,new ScrollView.LayoutParams(-1,-2));
+        AlertDialog dialog=new AlertDialog.Builder(this)
+                .setTitle(category.title+" sounds").setView(scroll)
+                .setNegativeButton("Close",null).create();
+        for(SoundLibrary.Entry entry:SoundLibrary.in(category)){
+            RadioButton item=new RadioButton(this);
+            item.setId(View.generateViewId());item.setText(entry.title());
+            item.setTextSize(17);item.setTextColor(INK);item.setTypeface(MEDIUM);
+            item.setButtonTintList(ColorStateList.valueOf(ACCENT));
+            item.setMinHeight(dp(56));item.setMinimumHeight(dp(56));
+            item.setPadding(dp(8),dp(6),dp(8),dp(6));
+            item.setChecked(prefs.sound()==entry.sound);
+            item.setBackground(choiceBackground());
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+            lp.bottomMargin=dp(6);list.addView(item,lp);
+            item.setOnClickListener(v->{chooseSound(entry.sound);dialog.dismiss();});
+        }
+        dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().setBackgroundDrawable(round(PANEL,18,BORDER));
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(ACCENT);
+    }
+    private void chooseSound(Ambience.Sound sound){
+        if(SoundLibrary.find(sound)==null)return;
+        if(prefs.sound()!=sound){prefs.setSound(sound);refresh(false);}
+        updateSelection(sound);
     }
     private void updateSelection(Ambience.Sound sound){
-        for(Ambience.Sound candidate:Ambience.Sound.values()){
-            RadioButton view=soundButtons.get(candidate);
+        SoundLibrary.Entry selected=SoundLibrary.find(sound);
+        for(SoundLibrary.Category category:SoundLibrary.Category.values()){
+            Button view=categoryButtons.get(category);
             if(view!=null){
-                boolean selected=candidate==sound;
-                view.setChecked(selected);
-                view.setTypeface(selected?Typeface.DEFAULT_BOLD:MEDIUM);
+                boolean active=selected!=null&&selected.category==category;
+                view.setSelected(active);
+                view.setTypeface(active?Typeface.DEFAULT_BOLD:MEDIUM);
                 Drawable[] icons=view.getCompoundDrawablesRelative();
-                if(icons[1]!=null)icons[1].setTint(selected?ACCENT:MUTED);
+                if(icons[1]!=null)icons[1].setTint(active?ACCENT:MUTED);
             }
         }
         if(selectedSound!=null)selectedSound.setText(sound.label);
+        updateFavorite();
     }
-
+    private void pinCurrent(){
+        Ambience.Sound current=prefs.sound(),favorite=prefs.favorite();
+        if(SoundLibrary.find(current)==null)return;
+        if(!prefs.setFavorite(current==favorite?null:current)){
+            Toast.makeText(this,"Could not save favorite. Try again.",Toast.LENGTH_SHORT).show();return;
+        }
+        updateFavorite();
+    }
+    private void updateFavorite(){
+        if(favoritePin==null||favoriteShortcut==null)return;
+        Ambience.Sound favorite=prefs.favorite(),current=prefs.sound();
+        boolean pinned=current==favorite;
+        favoritePin.setSelected(pinned);
+        favoritePin.setContentDescription(pinned?"Remove current favorite":
+                favorite==null?"Pin current sound as favorite":"Replace favorite with current sound");
+        favoritePin.setCompoundDrawablesRelative(glyph(pinned?R.drawable.ic_star_filled:R.drawable.ic_star_outline,24,pinned?ACCENT:MUTED),null,null,null);
+        favoriteShortcut.setVisibility(favorite==null?View.GONE:View.VISIBLE);
+        if(favorite!=null){
+            favoriteShortcut.setText("Favorite · "+favorite.label);
+            favoriteShortcut.setContentDescription("Select favorite: "+favorite.label);
+            favoriteShortcut.setSelected(pinned);
+        }
+    }
     private void mix(LinearLayout parent){
         LinearLayout box=card(parent,false);
         box.addView(section("SOUND LEVELS"));
@@ -334,6 +390,8 @@ public final class MainActivity extends Activity {
     }
     private Drawable choiceBackground(){
         StateListDrawable states=new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_selected,android.R.attr.state_focused},gradient(PANEL_TOP,PANEL,12,INK,2));
+        states.addState(new int[]{android.R.attr.state_selected},gradient(0xff312226,PANEL,12,ACCENT,2));
         states.addState(new int[]{android.R.attr.state_checked,android.R.attr.state_focused},gradient(PANEL_TOP,PANEL,12,INK,2));
         states.addState(new int[]{android.R.attr.state_checked},gradient(0xff312226,PANEL,12,ACCENT,2));
         states.addState(new int[]{android.R.attr.state_focused},gradient(PANEL_TOP,PANEL,12,INK,2));
