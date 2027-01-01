@@ -19,6 +19,11 @@ def decode(f):
  assert f.is_file() and not f.is_symlink() and f.stat().st_size<=65536
  return json.loads(f.read_text(),object_pairs_hook=unique)
 plan=decode(d/"plan.json")
+assert set(plan)=={"schema","source","version","version_code","certificate","previous_sha256","releases","refs","lineage"}
+assert isinstance(plan["version"],str) and re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",plan["version"])
+assert isinstance(plan["certificate"],str) and re.fullmatch("[0-9a-f]{64}",plan["certificate"])
+assert all(type(plan[k]) is list and all(type(x) is str for x in plan[k]) for k in ("releases","refs"))
+assert type(plan["lineage"]) is list and all(type(x) is list and len(x)==4 and all(type(v) is str for v in x) for x in plan["lineage"])
 assert type(plan["schema"]) is int and plan["schema"]==1 and plan["source"]==source
 assert type(plan["version_code"]) is int and 0<plan["version_code"]<=2100000000
 previous=plan["previous_sha256"]

@@ -7,7 +7,7 @@ class BundleTest(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.d=pathlib.Path(self.tmp.name)
         self.env={**os.environ,"SOURCE":"a"*40,"GITHUB_RUN_ID":"1","GITHUB_RUN_ATTEMPT":"2"}
         (self.d/"unsigned.apk").write_bytes(b"synthetic APK")
-        self.plan=dict(schema=1,source="a"*40,version_code=1,previous_sha256=None)
+        self.plan=dict(schema=1,source="a"*40,version="0.1.0",version_code=1,certificate="b"*64,previous_sha256=None,releases=[],refs=[],lineage=[])
         self.write_plan()
     def write_plan(self):
         (self.d/"plan.json").write_text(json.dumps(self.plan))
