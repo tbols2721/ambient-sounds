@@ -24,7 +24,11 @@ def wait_text(text,seconds=35,widget=None):
             nodes=list(xml().iter("node"))
             seen=[n.get("text") or n.get("content-desc") for n in nodes if n.get("text") or n.get("content-desc")]
             for node in nodes:
-                if (widget is None or node.get("class")==widget) and any((node.get(k) or "").casefold()==text.casefold() for k in ("text","content-desc")):return node
+                if widget is not None and node.get("class")!=widget:continue
+                if any((node.get(k) or "").casefold()==text.casefold() for k in ("text","content-desc")):return node
+                # Catalog RadioButton adds a second descriptive source line;
+                # match its exact first display line only, never a substring.
+                if widget=="android.widget.RadioButton" and (node.get("text") or "").split("\n",1)[0].casefold()==text.casefold():return node
         except (RuntimeError, ET.ParseError, subprocess.SubprocessError) as ex:
             last=str(ex)[:240]
         time.sleep(.4)
@@ -36,9 +40,10 @@ def tap(text):
     tap_node(wait_text(text))
 def sound(text):return wait_text(text,widget="android.widget.RadioButton")
 def category_for(text):
-    if text.startswith("Aircraft"):return "Aircraft"
-    if text.startswith("Train"):return "Train"
-    return "Noise"
+    if text in ("Aircraft cabin","737 cabin","A320 cabin"):return "Aircraft"
+    if text in ("Train interior","Deep rail","Smooth rail"):return "Train"
+    if text in ("White noise","Pink noise","Brown noise"):return "Noise"
+    raise AssertionError("Unexpected sound label: "+text)
 def open_library(category):
     node=wait_text(category,widget="android.widget.Button");check_hit(node);tap_node(node)
     wait_text(category+" sounds")
@@ -58,7 +63,7 @@ def select_prior_sound(text):
         node=wait_text(text,seconds=5,widget="android.widget.RadioButton")
         tap_node(node);assert sound(text).get("checked")=="true"
     except AssertionError:
-        select_sound(text)
+        select_sound("Deep rail" if text=="Train interior" else text)
 def screen_size():
     image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
     assert image.startswith(b"\x89PNG\r\n\x1a\n")
@@ -166,29 +171,29 @@ if __name__=="__main__":
     launch();wait_text("Play")
     screenshot("01-ready")
     if a.previous_apk:
-        assert_selected_sound("Train interior")
+        assert_selected_sound("Deep rail")
         ensure_control("Volume","android.widget.SeekBar")
         assert any(n.get("text")==prior_volume for n in xml().iter("node")),"Previous signed app volume lost on upgrade"
         ensure_control("Bass","android.widget.SeekBar")
         assert any(n.get("text")==prior_bass for n in xml().iter("node")),"Previous signed app bass lost on upgrade"
         scroll_top()
     check_hit(wait_text("Play",widget="android.widget.Button"))
-    open_library("Train");check_hit(sound("Train interior"));screenshot("02-library");tap("Close")
-    for name in ("Aircraft cabin","White noise","Pink noise","Brown noise","Train interior"):
+    open_library("Train");check_hit(sound("Deep rail"));screenshot("02-library");tap("Close")
+    for name in ("737 cabin","A320 cabin","White noise","Pink noise","Brown noise","Smooth rail","Deep rail"):
         select_sound(name)
     pin=wait_text("Pin current sound as favorite",widget="android.widget.Button");check_hit(pin);tap_node(pin)
-    wait_text("Select favorite: Train interior",widget="android.widget.Button")
+    wait_text("Select favorite: Deep rail",widget="android.widget.Button")
     screenshot("03-favorite")
-    select_sound("Aircraft cabin");tap("Replace favorite with current sound")
-    wait_text("Select favorite: Aircraft cabin")
-    select_sound("Train interior");tap("Replace favorite with current sound")
-    wait_text("Select favorite: Train interior")
-    select_sound("Aircraft cabin")
-    tap("Select favorite: Train interior");assert_selected_sound("Train interior")
+    select_sound("737 cabin");tap("Replace favorite with current sound")
+    wait_text("Select favorite: 737 cabin")
+    select_sound("Deep rail");tap("Replace favorite with current sound")
+    wait_text("Select favorite: Deep rail")
+    select_sound("737 cabin")
+    tap("Select favorite: Deep rail");assert_selected_sound("Deep rail")
     assert not fg(),"Selecting a favorite must not start playback"
     tap("Remove current favorite")
     assert not any(n.get("content-desc","").startswith("Select favorite:") for n in xml().iter("node")),"Removed favorite still pinned"
-    tap("Pin current sound as favorite");wait_text("Select favorite: Train interior")
+    tap("Pin current sound as favorite");wait_text("Select favorite: Deep rail")
     volume=move_level("Volume",r"(?:[5-8]\d)%")
     bass=move_level("Bass",r"\+[2-3]\.\d dB")
     screenshot("04-levels")
@@ -197,7 +202,13 @@ if __name__=="__main__":
     screenshot("05-playing")
     choose_timer()
     screenshot("06-timer")
-    assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
+    assert "Deep rail" in adb("shell","dumpsys","media_session"),"Media session title not published"
+    # Actual active switches into both approved long recorded cabins and
+    # back to continuous rail; PLAYING requires exact selection-ready callback.
+    for choice in ("737 cabin","A320 cabin","Deep rail"):
+        select_sound(choice);wait_text("Playing",seconds=90);wait_fg(True)
+        assert choice in adb("shell","dumpsys","media_session"),"Media session title not updated after prepared switch"
+    screenshot("06b-switch-playback")
     rotate(True);wait_text("Stop");wait_fg(True);screenshot("07-landscape")
     rotate(False);wait_text("Stop");wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_HOME")
@@ -210,8 +221,8 @@ if __name__=="__main__":
     assert not any((n.get("text") or "").startswith("Stops in ") for n in xml().iter("node")),"Stop did not clear timer"
     adb("shell","am","force-stop",P);time.sleep(1);wait_fg(False)
     launch();wait_text("Play")
-    assert_selected_sound("Train interior")
-    wait_text("Select favorite: Train interior",widget="android.widget.Button")
+    assert_selected_sound("Deep rail")
+    wait_text("Select favorite: Deep rail",widget="android.widget.Button")
     ensure_control("Volume","android.widget.SeekBar")
     assert any(n.get("text")==volume for n in xml().iter("node")),"Volume not retained"
     ensure_control("Bass","android.widget.SeekBar")
@@ -240,7 +251,7 @@ if __name__=="__main__":
     try:
         adb("shell","wm","size","393x852");adb("shell","wm","density","160");time.sleep(1);launch()
         check_hit(wait_text("Play",widget="android.widget.Button"))
-        wait_text("Select favorite: Train interior")
+        wait_text("Select favorite: Deep rail")
         assert screen_size()==(393,852),"393dp emulator viewport did not apply"
         screenshot("12-wide-phone")
         assert not fg(),"Unexpected playback after display-size change"

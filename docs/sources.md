@@ -12,4 +12,4 @@
 - [Gradle dependency verification](https://docs.gradle.org/current/userguide/dependency_verification.html)
 - [JDK and Android Gradle Plugin requirements](https://developer.android.com/build/releases/gradle-plugin)
 
-Original procedural sound synthesis and app UI are not copied from Apple or recordings. No third-party audio assets. Framework icons are Android platform resources. These references concern implementation behavior, not endorsement or verified device performance.
+Original nonmusical rail/noise synthesis and cockpit UI are not copied from Apple or an automotive dashboard. The two edited recorded cabin textures are documented with exact CC0 source, attribution and derivation in [audio library](audio-library.md). Original vector UI icons and framework platform resources are used. These references concern implementation behavior, not endorsement or verified device performance.

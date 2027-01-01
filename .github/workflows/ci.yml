@@ -101,7 +101,7 @@ jobs:
           disable-animations: true
           script: |
             tests/run-recording-instrumentation.sh emulator-5554
-            timeout --signal=TERM --kill-after=15s 8m python3 tests/smoke-android.py --serial emulator-5554 --apk app/build/outputs/apk/debug/app-debug.apk --screenshots build/ui-evidence
+            timeout --signal=TERM --kill-after=15s 12m python3 tests/smoke-android.py --serial emulator-5554 --apk app/build/outputs/apk/debug/app-debug.apk --screenshots build/ui-evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

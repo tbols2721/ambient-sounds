@@ -14,16 +14,19 @@ final class SoundLibrary {
     static final class Entry {
         final Ambience.Sound sound;
         final Category category;
-        Entry(Ambience.Sound sound,Category category){this.sound=sound;this.category=category;}
+        final String detail;
+        Entry(Ambience.Sound sound,Category category,String detail){this.sound=sound;this.category=category;this.detail=detail;}
         String id(){return sound.name();}
         String title(){return sound.label;}
     }
     private static final Entry[] ENTRIES={
-            new Entry(Ambience.Sound.TRAIN,Category.TRAIN),
-            new Entry(Ambience.Sound.AIRCRAFT,Category.AIRCRAFT),
-            new Entry(Ambience.Sound.WHITE,Category.NOISE),
-            new Entry(Ambience.Sound.PINK,Category.NOISE),
-            new Entry(Ambience.Sound.BROWN,Category.NOISE)
+            new Entry(Ambience.Sound.TRAIN,Category.TRAIN,"Generated · continuous"),
+            new Entry(Ambience.Sound.TRAIN_SMOOTH,Category.TRAIN,"Generated · continuous"),
+            new Entry(Ambience.Sound.AIRCRAFT,Category.AIRCRAFT,"Recorded · 3m 30s loop"),
+            new Entry(Ambience.Sound.AIRCRAFT_A320,Category.AIRCRAFT,"Recorded · 4m loop"),
+            new Entry(Ambience.Sound.WHITE,Category.NOISE,"Generated · continuous"),
+            new Entry(Ambience.Sound.PINK,Category.NOISE,"Generated · continuous"),
+            new Entry(Ambience.Sound.BROWN,Category.NOISE,"Generated · continuous")
     };
     private SoundLibrary(){}
     static Entry find(Ambience.Sound sound){

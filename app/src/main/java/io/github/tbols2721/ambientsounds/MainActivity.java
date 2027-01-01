@@ -11,6 +11,10 @@ import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,7 +42,7 @@ public final class MainActivity extends Activity {
     private final PlaybackService.Listener listener=(next,remaining)->{
         state=next;
         boolean running=next==PlaybackService.State.STARTING||next==PlaybackService.State.PLAYING||
-                next==PlaybackService.State.FOCUS_PAUSED||next==PlaybackService.State.STOPPING;
+                next==PlaybackService.State.SWITCH_FAILED||next==PlaybackService.State.FOCUS_PAUSED||next==PlaybackService.State.STOPPING;
         if(toggle!=null && renderedState!=next){
             // Stop ends the session; don't mislabel it as a persistent manual pause.
             toggle.setText(running?"Stop":"Play");
@@ -47,12 +51,19 @@ public final class MainActivity extends Activity {
             toggle.setCompoundDrawablesRelative(
                     glyph(running?R.drawable.ic_stop:R.drawable.ic_play,20,INK),null,null,null);
         }
-        if(stateText!=null && renderedState!=next)stateText.setText(next==PlaybackService.State.STARTING?"Starting sound":
+        if(stateText!=null && renderedState!=next)stateText.setText(next==PlaybackService.State.STARTING?"Preparing sound":
                 next==PlaybackService.State.PLAYING?"Playing":
+                next==PlaybackService.State.SWITCH_FAILED?"Sound unavailable. Previous sound playing.":
                 next==PlaybackService.State.FOCUS_PAUSED?"Paused by another audio app":
                 next==PlaybackService.State.STOPPING?"Fading out":
                 next==PlaybackService.State.ERROR?"Sound unavailable. Try again.":"Ready");
-        if(statusLight!=null && renderedState!=next)statusLight.setBackground(round(next==PlaybackService.State.PLAYING?ACCENT:TRACK,8,0));
+        if(statusLight!=null && renderedState!=next)statusLight.setBackground(round((next==PlaybackService.State.PLAYING||next==PlaybackService.State.SWITCH_FAILED)?ACCENT:TRACK,8,0));
+        if(next==PlaybackService.State.SWITCH_FAILED&&selectedSound!=null&&
+                !prefs.sound().label.contentEquals(selectedSound.getText())){
+            // Service reverted to the actual prior sound. Keep any pinned
+            // favorite; only the current selection follows that rollback.
+            updateSelection(prefs.sound());
+        }
         renderedState=next;
         if(timerText!=null){
             boolean visible=remaining>0;
@@ -170,7 +181,7 @@ public final class MainActivity extends Activity {
         box.addView(toggle,new LinearLayout.LayoutParams(-2,-2));
         toggle.setOnClickListener(v->{
             if(state==PlaybackService.State.STARTING||state==PlaybackService.State.PLAYING||
-                    state==PlaybackService.State.FOCUS_PAUSED||PlaybackService.active){
+                    state==PlaybackService.State.SWITCH_FAILED||state==PlaybackService.State.FOCUS_PAUSED||PlaybackService.active){
                 startService(new Intent(this,PlaybackService.class).setAction(PlaybackService.STOP));
             }else{
                 try{startForegroundService(new Intent(this,PlaybackService.class).setAction(PlaybackService.PLAY));}
@@ -236,7 +247,12 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Close",null).create();
         for(SoundLibrary.Entry entry:SoundLibrary.in(category)){
             RadioButton item=new RadioButton(this);
-            item.setId(View.generateViewId());item.setText(entry.title());
+            item.setId(View.generateViewId());
+            String label=entry.title(),detail=entry.detail;
+            SpannableString styled=new SpannableString(label+"\n"+detail);
+            styled.setSpan(new RelativeSizeSpan(.78f),label.length()+1,styled.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            styled.setSpan(new ForegroundColorSpan(MUTED),label.length()+1,styled.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            item.setText(styled);item.setContentDescription(label+", "+detail);
             item.setTextSize(17);item.setTextColor(INK);item.setTypeface(MEDIUM);
             item.setButtonTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));
             item.setMinHeight(dp(56));item.setMinimumHeight(dp(56));
@@ -254,7 +270,7 @@ public final class MainActivity extends Activity {
     private void chooseSound(Ambience.Sound sound){
         if(SoundLibrary.find(sound)==null)return;
         if(prefs.sound()!=sound){prefs.setSound(sound);refresh(false);}
-        updateSelection(sound);
+        updateSelection(prefs.sound());
     }
     private void updateSelection(Ambience.Sound sound){
         SoundLibrary.Entry selected=SoundLibrary.find(sound);

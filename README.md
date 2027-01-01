@@ -1,12 +1,12 @@
 # Ambient Sounds
 
-A small offline Android background-sound player. Original procedural aircraft cabin and train interior ambience, white, pink and brown noise. A quiet cockpit-style interface with one central Play/Stop action, a curated sound library and one pinned favorite, saved sound selection, adjustable volume and gentle bass, and a sleep timer. No automatic playback, flashing or decorative moving gauge. Background playback uses Android's foreground media service and local media session; the optional Quick Settings tile opens the app or stops active sound.
+A small offline Android background-sound player. Two curated long cabin recordings (737 and A320), two original continuously generated rail textures (Deep and Smooth), and white, pink and brown noise. A quiet cockpit-style interface with one central Play/Stop action, a curated sound library and one pinned favorite, saved sound selection, adjustable volume and gentle bass, and a sleep timer. No automatic playback, flashing or decorative moving gauge. Background playback uses Android's foreground media service and local media session; the optional Quick Settings tile opens the app or stops active sound.
 
-No microphone, account, ads, networking, recorded sounds, or copyrighted music. Audio generation happens on the phone. Keep output at a comfortable volume. The app cannot ensure hearing-safe sound pressure or that external warnings remain audible.
+No microphone recording, account, ads, networking, arbitrary media import, or copyrighted music. The two bundled cabin recordings are edited CC0 derivatives playing entirely offline; rail and noise are generated on the phone. See [audio library and source credits](docs/audio-library.md) for exact source licenses, finite loop lengths, continuous models, verification and cache limits. Keep output at a comfortable volume. The app cannot ensure hearing-safe sound pressure or that external warnings remain audible.
 
 ## Android app
 
-Download a verified signed APK from [GitHub Releases](https://github.com/tbols2721/ambient-sounds/releases). Use the same signing lineage for compatible future updates. Opening the app only restores settings, never starts playback. See [interface design](docs/interface.md) for controls, accessibility boundaries and design evidence.
+Download a verified signed APK from [GitHub Releases](https://github.com/tbols2721/ambient-sounds/releases). Use the same signing lineage for compatible future updates. Existing aircraft/train saved IDs select their updated sounds; old levels and timer preferences remain local. Opening the app only restores settings, never starts playback. See [interface design](docs/interface.md) for controls, accessibility boundaries and design evidence.
 
 ## Install and build
 
@@ -21,4 +21,4 @@ python3 tests/test-ui-palette.py
 ./tests/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is an isolated testing artifact, not an upgrade-compatible production release. Production signing and release require separate approved key handling. See [architecture](docs/architecture.md), [security](docs/security.md), [test plan](docs/testing.md), [release process](docs/releases.md), [pipeline](pipeline.md), and [source references](docs/sources.md).
+The debug APK is an isolated testing artifact, not an upgrade-compatible production release. Production signing and release require separate approved key handling. See [audio library](docs/audio-library.md), [architecture](docs/architecture.md), [security](docs/security.md), [test plan](docs/testing.md), [release process](docs/releases.md), [pipeline](pipeline.md), and [source references](docs/sources.md).
