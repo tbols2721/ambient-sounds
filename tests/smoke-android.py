@@ -59,16 +59,17 @@ def select_sound(text):
     assert node.get("content-desc")==text+", "+detail,"Catalog provenance not exposed in native accessible selection"
     tap_node(node)
     assert_selected_sound(text)
-def select_prior_sound(text):
-    # v0.1.0 used the direct radio list. Keep the actual legacy entry point
-    # for signed upgrade verification; future library versions use the modal.
-    try:
-        node=wait_text(text,seconds=5,widget="android.widget.RadioButton")
-    except AssertionError:
-        select_sound("Deep rail" if text=="Train interior" else text)
-        return False
-    tap_node(node);assert sound(text).get("checked")=="true"
-    return True
+def select_prior_sound():
+    # The immutable v0.1.0 uses a direct radio list. Scope historical geometry
+    # strictly to the installed predecessor version, not a guessed UI label.
+    package=adb("shell","dumpsys","package",P)
+    legacy=bool(re.search(r"(?m)^\s*versionName=0\.1\.0\s*$",package) and
+                re.search(r"(?m)^\s*versionCode=1(?:\s|$)",package))
+    if legacy:
+        tap_node(sound("Train interior"));assert sound("Train interior").get("checked")=="true"
+    else:
+        select_sound("Deep rail")
+    return legacy
 def screen_size():
     image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
     assert image.startswith(b"\x89PNG\r\n\x1a\n")
@@ -107,7 +108,10 @@ def legacy_level_control(label):
     # The already-published v0.1.0 uses a tall vertical ScrollView containing
     # full-width sliders. A large center swipe can overshoot a slider or start
     # on it. Walk short vertical steps in its empty outer padding instead.
-    # Do not apply this legacy-only path to the new app's viewport assertions.
+    # The actual immutable signed 0.1.0 SeekBar accessibility node is 17.9dp
+    # high even when fully visible (diagnostic run 53162437010). Test real
+    # old input with >=16dp height and >=48dp width, not the new accessibility
+    # standard. Do not apply this path to any later app or relax new checks.
     for attempt in range(12):
         tree=xml();nodes=list(tree.iter("node"))
         scroll=next(n for n in nodes if n.get("class")=="android.widget.ScrollView")
@@ -119,7 +123,7 @@ def legacy_level_control(label):
             w,h=hit_bounds(bar)
             top=sy1+(sy2-sy1)//10;bottom=sy2-(sy2-sy1)//10
             print(f"Legacy {label}: attempt={attempt} bounds={bar.get('bounds')} viewport={scroll.get('bounds')} dp={w:.1f}x{h:.1f}")
-            if w>=47 and h>=47 and y1>=top and y2<=bottom:
+            if w>=48 and h>=16 and bar.get("enabled")=="true" and y1>=top and y2<=bottom:
                 if CAPTURE:
                     CAPTURE.mkdir(parents=True,exist_ok=True)
                     (CAPTURE/("legacy-"+label.lower()+".xml")).write_bytes(ET.tostring(tree,encoding="utf-8"))
@@ -136,10 +140,12 @@ def legacy_level_control(label):
         CAPTURE.mkdir(parents=True,exist_ok=True)
         (CAPTURE/("legacy-"+label.lower()+"-unreachable.xml")).write_bytes(ET.tostring(tree,encoding="utf-8"))
         screenshot("legacy-"+label.lower()+"-unreachable")
-    raise AssertionError("Legacy 48dp control not reachable: "+label)
+    raise AssertionError("Legacy visible enabled control not reachable: "+label)
 def move_level(label,pattern,legacy=False):
     bar=legacy_level_control(label) if legacy else ensure_control(label,"android.widget.SeekBar")
-    check_hit(bar)
+    if legacy:
+        w,h=hit_bounds(bar);assert w>=48 and h>=16
+    else:check_hit(bar)
     x1,y1,x2,y2=map(int,re.findall(r"\d+",bar.get("bounds","")))
     # Native SeekBar input near the 70% mark. Derive from actual UI bounds.
     adb("shell","input","tap",str(x1+(x2-x1)*7//10),str((y1+y2)//2))
@@ -199,7 +205,7 @@ if __name__=="__main__":
     if a.previous_apk:
         adb("install",a.previous_apk)
         launch();wait_text("Play")
-        legacy=select_prior_sound("Train interior")
+        legacy=select_prior_sound()
         prior_volume=move_level("Volume",r"(?:Volume · )?[5-8]\d%",legacy=legacy).split(" · ")[-1]
         prior_bass=move_level("Bass",r"(?:Bass · )?\+[2-3]\.\d dB",legacy=legacy).split(" · ")[-1]
         print(f"Previous signed settings set: Train selection, volume={prior_volume}, bass={prior_bass}")
