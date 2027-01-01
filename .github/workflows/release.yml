@@ -104,8 +104,8 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE"
           release/verify-main.sh
-          [[ "$(release/plan.sh plan-only unsigned-artifact/plan.json)" == true ]]
           python3 release/bundle.py verify unsigned unsigned-artifact
+          [[ "$(release/plan.sh plan-only unsigned-artifact/plan.json)" == true ]]
           release/inspect-apk.sh unsigned-artifact/unsigned.apk unsigned
           mkdir signed-out
           cp unsigned-artifact/plan.json signed-out/plan.json
