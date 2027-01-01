@@ -43,7 +43,7 @@ jobs:
       - name: Build and lint
         run: |
           test -s gradle/verification-metadata.xml
-          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:lintDebug
+          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:lintDebug :app:assembleRelease
       - name: Report lint findings on failure
         if: failure()
         run: |
@@ -55,6 +55,8 @@ jobs:
           path: gradle/verification-metadata.xml
           if-no-files-found: error
           retention-days: 7
+      - name: Synthetic release signing acceptance (no release secrets)
+        run: tests/test-release-signature.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Inspect built APK and generate checksum
         run: |
           ./tests/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk

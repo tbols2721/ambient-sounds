@@ -39,14 +39,25 @@ def wait_fg(expected,seconds=20):
 def launch():
     adb("shell","am","start","-W","-n",P+"/.MainActivity")
 if __name__=="__main__":
-    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);a=q.parse_args()
+    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);q.add_argument("--previous-apk");a=q.parse_args()
     SERIAL=a.serial
     if not re.fullmatch(r"emulator-\d+",SERIAL):raise SystemExit("Only an isolated emulator serial is permitted")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":raise SystemExit("Not an emulator")
+    adb("shell","input","keyevent","KEYCODE_WAKEUP")
+    adb("shell","wm","dismiss-keyguard")
+    if a.previous_apk:
+        adb("install",a.previous_apk)
+        launch();wait_text("Play")
+        tap("Train interior")
+        assert wait_text("Train interior").get("checked")=="true"
+        adb("shell","am","force-stop",P)
+        wait_fg(False)
     adb("install","-r",a.apk)
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard")
     launch();wait_text("Play")
+    if a.previous_apk:
+        assert wait_text("Train interior").get("checked")=="true","Previous signed app settings lost on upgrade"
     tap("Train interior")
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
     assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
