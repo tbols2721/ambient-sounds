@@ -17,6 +17,7 @@ import MediaPlayer
     private var activeSource: PreparedSource?
     private var engine: AVAudioEngine?
     private var node: AVAudioSourceNode?
+    private var engineObservation: NSObjectProtocol?
     private var generation: UInt64 = 0
     private var deadline: TimeInterval?
     private var timer: Timer?
@@ -74,13 +75,37 @@ import MediaPlayer
             newEngine.attach(newNode); newEngine.connect(newNode,to:newEngine.mainMixerNode,format:format)
             engine = newEngine; node = newNode; activeSource = source; configure(); newEngine.prepare(); try newEngine.start()
             store(source.sound); playing = true; status = "Playing"
+            observeEngine(newEngine)
+            // A configuration change can happen during engine startup before
+            // registration. Never publish a stopped engine as playing.
+            guard newEngine.isRunning else { engineChanged(newEngine); return }
             if !hadPlayback { resetTimer() }
             publishMedia()
         } catch { stop(reason:"Sound unavailable. Try again.") }
     }
+    private func observeEngine(_ observed: AVAudioEngine) {
+        engineObservation = NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:observed,queue:nil) { [weak self, weak observed] _ in
+            // Apple warns that engine deallocation in this callback can
+            // deadlock. Defer the identity/state check and teardown to the
+            // main actor, outside the notification callback's call stack.
+            Task { @MainActor [weak self, weak observed] in
+                guard let observed else { return }
+                self?.engineChanged(observed)
+            }
+        }
+    }
+    private func engineChanged(_ observed: AVAudioEngine) {
+        guard EngineChangePolicy.shouldStop(observed:ObjectIdentifier(observed),current:engine.map { ObjectIdentifier($0) },playing:playing,running:observed.isRunning) else { return }
+        stop(reason:"Audio configuration changed. Tap Play to resume.")
+    }
     private func tearDownEngine() {
-        if let engine { engine.stop(); if let node { engine.disconnectNodeOutput(node); engine.detach(node) } }
-        node = nil; engine = nil; activeSource = nil
+        if let engineObservation { NotificationCenter.default.removeObserver(engineObservation) }; engineObservation = nil
+        // Retire this engine's identity before intentional stop, so any
+        // previously enqueued notification cannot stop a replacement.
+        let previousEngine = engine, previousNode = node
+        node = nil; engine = nil
+        if let previousEngine { previousEngine.stop(); if let previousNode { previousEngine.disconnectNodeOutput(previousNode); previousEngine.detach(previousNode) } }
+        activeSource = nil
     }
     func stop(reason: String = "Ready") {
         generation &+= 1; tearDownEngine(); playing = false; deadline = nil; remaining = 0
@@ -124,5 +149,5 @@ import MediaPlayer
         let remote = MPRemoteCommandCenter.shared(); remote.pauseCommand.isEnabled = playing; remote.stopCommand.isEnabled = playing
         MPNowPlayingInfoCenter.default().nowPlayingInfo = playing ? [MPMediaItemPropertyTitle:selected.title,MPMediaItemPropertyArtist:"Ambient Sounds",MPNowPlayingInfoPropertyPlaybackRate:1.0,MPNowPlayingInfoPropertyIsLiveStream:true] : nil
     }
-    deinit { for observation in observations { NotificationCenter.default.removeObserver(observation) }; for (command,target) in mediaTargets { command.removeTarget(target) }; timer?.invalidate() }
+    deinit { if let engineObservation { NotificationCenter.default.removeObserver(engineObservation) }; for observation in observations { NotificationCenter.default.removeObserver(observation) }; for (command,target) in mediaTargets { command.removeTarget(target) }; timer?.invalidate() }
 }

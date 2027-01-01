@@ -22,6 +22,8 @@ jobs:
           python3 tests/verify-recordings.py
           python3 ios/tests/verify-source.py
           ios/tests/test-dsp.sh
+          swiftc ios/AmbientSounds/EngineChangePolicy.swift ios/tests/EngineChangePolicyTests.swift -o "$RUNNER_TEMP/ambient-engine-change-tests"
+          "$RUNNER_TEMP/ambient-engine-change-tests"
           xcodebuild -version
           plutil -lint ios/AmbientSounds/Info.plist ios/AmbientSounds/PrivacyInfo.xcprivacy ios/AmbientSounds.xcodeproj/project.pbxproj
       - name: Unsigned iPhone device SDK build
