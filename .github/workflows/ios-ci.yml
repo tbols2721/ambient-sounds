@@ -1,0 +1,52 @@
+name: iPhone verification
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ambient-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  iphone:
+    name: iPhone source, unsigned build and simulator smoke
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Verify source, privacy and shared audio
+        run: |
+          python3 tests/verify-recordings.py
+          python3 ios/tests/verify-source.py
+          ios/tests/test-dsp.sh
+          xcodebuild -version
+          plutil -lint ios/AmbientSounds/Info.plist ios/AmbientSounds/PrivacyInfo.xcprivacy ios/AmbientSounds.xcodeproj/project.pbxproj
+      - name: Unsigned iPhone device SDK build
+        run: |
+          xcodebuild -project ios/AmbientSounds.xcodeproj -scheme AmbientSounds -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ambient-ios-device" CODE_SIGNING_ALLOWED=NO build
+          python3 ios/tests/verify-source.py "$RUNNER_TEMP/ambient-ios-device/Build/Products/Release-iphoneos/AmbientSounds.app"
+      - name: Start a disposable hosted iPhone simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; dev=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,ds in sorted(dev.items(),reverse=True) if "iOS" in runtime for d in ds if d["isAvailable"] and d["name"].startswith("iPhone")))')
+          [[ "$udid" =~ ^[A-Fa-f0-9-]{36}$ ]]
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+      - name: Exact native simulator playback and settings tests
+        env:
+          SIMULATOR: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild -project ios/AmbientSounds.xcodeproj -scheme AmbientSounds -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/ambient-ios-simulator" -resultBundlePath "$RUNNER_TEMP/ambient-ios-tests.xcresult" CODE_SIGNING_ALLOWED=NO test
+          python3 ios/tests/verify-source.py "$RUNNER_TEMP/ambient-ios-simulator/Build/Products/Debug-iphonesimulator/AmbientSounds.app"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ambient-iphone-test-evidence
+          path: ${{ runner.temp }}/ambient-ios-tests.xcresult
+          if-no-files-found: warn
+          retention-days: 7
