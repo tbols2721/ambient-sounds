@@ -1,0 +1,105 @@
+name: Signed Android release
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Android verification]
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ambient-signed-main-release
+  cancel-in-progress: false
+jobs:
+  verified-unsigned:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
+    name: Verified main unsigned APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SOURCE: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      REPO: ${{ github.repository }}
+    outputs:
+      source: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Verify exact tested main and bootstrap certificate pin
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          release/verify-main.sh
+          test -s gradle/verification-metadata.xml
+          [[ "$(cat release/signing-cert.sha256)" =~ ^[0-9a-f]{64}$ ]]
+          printf 'sha=%s\n' "$SOURCE" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./tests/install-sdk-ci.sh
+      - name: Build unsigned app without signing secrets
+        run: |
+          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleRelease
+          release/inspect-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk unsigned
+          mkdir release-out
+          cp app/build/outputs/apk/release/app-release-unsigned.apk release-out/unsigned.apk
+          (cd release-out && sha256sum unsigned.apk > SHA256SUMS)
+          printf '%s\n' "$SOURCE" > release-out/source.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-exact-main
+          path: release-out/
+          if-no-files-found: error
+          retention-days: 2
+  sign-and-publish:
+    name: Signed immutable Android release
+    needs: verified-unsigned
+    if: github.ref == 'refs/heads/main' && needs.verified-unsigned.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ambient-android-release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPO: ${{ github.repository }}
+      SOURCE: ${{ needs.verified-unsigned.outputs.source }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Reverify current protected main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          release/verify-main.sh
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./tests/install-sdk-ci.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-exact-main
+          path: unsigned-artifact
+      - name: Validate exact unsigned artifact before secret step
+        run: |
+          test "$(cat unsigned-artifact/source.txt)" = "$SOURCE"
+          (cd unsigned-artifact && sha256sum --check --strict SHA256SUMS)
+          release/inspect-apk.sh unsigned-artifact/unsigned.apk unsigned
+      - name: Sign with dedicated app key and verify certificate
+        env:
+          AMBIENT_KEYSTORE_B64: ${{ secrets.AMBIENT_KEYSTORE_B64 }}
+          AMBIENT_KEYSTORE_PASSWORD: ${{ secrets.AMBIENT_KEYSTORE_PASSWORD }}
+        run: release/sign.sh unsigned-artifact/unsigned.apk ambient-signed.apk
+      - name: Publish immutable version or reconcile matching retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: release/publish.sh ambient-signed.apk
