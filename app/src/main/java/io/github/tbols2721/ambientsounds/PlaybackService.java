@@ -198,7 +198,8 @@ public final class PlaybackService extends Service {
                     (state==State.FOCUS_PAUSED?PlaybackState.ACTION_PLAY:0))
                     .setState(mediaState,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==State.PLAYING?1f:0f).build());
         }
-        if(foreground)getSystemService(NotificationManager.class).notify(NOTIFICATION,notification());
+        // Update the existing media-playback foreground notification with its same ID.
+        if(foreground)startForeground(NOTIFICATION,notification());
         if(listener!=null)listener.changed(state,remaining());
     }
     @Override public void onDestroy(){
