@@ -41,7 +41,7 @@ fi
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.type)" == commit ]]
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,tagName --jq '.isDraft and (.isPrerelease|not) and (.tagName=="'"$tag"'")')" == true ]]
-gh release view "$tag" --repo "$REPO" --json body | python3 -c 'import json,pathlib,sys; assert json.load(sys.stdin)["body"].rstrip("\n")==pathlib.Path(sys.argv[1]).read_text().rstrip("\n"), "Draft release notes differ from exact source"' "$tmp/notes.md"
+gh release view "$tag" --repo "$REPO" --json body | python3 -B tools/changelog.py --verify-body "$tmp/notes.md"
 
 # Reconcile partial draft only, compare each existing byte; never clobber assets.
 gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' >"$tmp/assets.txt"
@@ -67,10 +67,10 @@ done
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,tagName --jq '.isDraft and (.isPrerelease|not) and (.tagName=="'"$tag"'")')" == true ]]
 [[ "$(release/plan.sh plan-only "$plan")" == true ]]
 release/verify-main.sh
-gh release view "$tag" --repo "$REPO" --json body | python3 -c 'import json,pathlib,sys; assert json.load(sys.stdin)["body"].rstrip("\n")==pathlib.Path(sys.argv[1]).read_text().rstrip("\n"), "Draft release notes differ from exact source"' "$tmp/notes.md"
+gh release view "$tag" --repo "$REPO" --json body | python3 -B tools/changelog.py --verify-body "$tmp/notes.md"
 gh release edit "$tag" --repo "$REPO" --draft=false
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease --jq '(.isDraft|not) and (.isPrerelease|not)')" == true ]]
 gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' | sort | cmp - "$tmp/expected.txt"
-gh release view "$tag" --repo "$REPO" --json body | python3 -c 'import json,pathlib,sys; assert json.load(sys.stdin)["body"].rstrip("\n")==pathlib.Path(sys.argv[1]).read_text().rstrip("\n"), "Draft release notes differ from exact source"' "$tmp/notes.md"
+gh release view "$tag" --repo "$REPO" --json body | python3 -B tools/changelog.py --verify-body "$tmp/notes.md"
 gh release view "$tag" --repo "$REPO" --json url,isDraft,assets

@@ -186,9 +186,29 @@ def check_changelog():
         swipe_scroll(True)
     else:raise AssertionError("What's new control not reachable")
     wait_text("Changes in this Android build. Works offline.")
-    row=json.loads((pathlib.Path(__file__).resolve().parents[1]/"app/src/main/assets/changelog.json").read_bytes())["releases"][0]
-    wait_text(row["version"]+" · "+row["date"])
+    rows=json.loads((pathlib.Path(__file__).resolve().parents[1]/"app/src/main/assets/changelog.json").read_bytes())["releases"]
+    row=rows[0]
+    prior=next(r for r in rows if r["version"]=="0.2.0")
+    current_note=next(c["kind"]+" · "+c["text"] for c in row["changes"] if "android" in c["platforms"])
+    prior_note=next(c["kind"]+" · "+c["text"] for c in prior["changes"] if "android" in c["platforms"])
+    excluded="Initial native iPhone source candidate"
+    def reveal_note(label):
+        for _ in range(10):
+            tree=xml()
+            assert not any(excluded in (n.get("text") or "") for n in tree.iter("node")),"iPhone-only note shown on Android"
+            sc=next(n for n in tree.iter("node") if n.get("class")=="android.widget.ScrollView")
+            _,sy1,_,sy2=map(int,re.findall(r"\d+",sc.get("bounds","")))
+            for n in tree.iter("node"):
+                if n.get("text")==label:
+                    nx1,ny1,nx2,ny2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                    if nx2>nx1 and sy1<=ny1<ny2<=sy2:return
+            swipe_scroll(True)
+        raise AssertionError("Packaged change note unreachable: "+label)
+    reveal_note(row["version"]+" · "+row["date"])
+    reveal_note(current_note)
     screenshot("whats-new")
+    reveal_note(prior["version"]+" · "+prior["date"])
+    reveal_note(prior_note)
     tap("Close")
     assert not fg(),"Opening change notes start playback"
     scroll_top()

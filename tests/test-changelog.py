@@ -3,6 +3,8 @@ import argparse
 import copy
 import importlib.util
 import json
+import io
+import warnings
 from pathlib import Path
 import shutil
 import subprocess
@@ -46,7 +48,7 @@ class ChangelogTest(unittest.TestCase):
             lambda d:d["releases"][0].update(changes=[]),
             lambda d:d["releases"][0]["changes"][0].update(text="x"*501)
         ): self.reject(mutate)
-        for text in ("HTTPS://example.invalid","www.example.invalid","**bold**","_italic_",
+        for text in ("HTTPS://example.invalid","HTTPS:example.invalid","www.example.invalid","**bold**","_italic_",
                      "[link](file)","@person","text\u202espoof","text\u007f","text\u0085","text\ud800",
                      "text\u2028new row","text\u200b","mailto:person@example.invalid"):
             with self.subTest(text=repr(text)):
@@ -83,14 +85,45 @@ class ChangelogTest(unittest.TestCase):
         publisher=(ROOT/"release/publish.sh").read_text()
         self.assertIn('--release-notes "$version" > "$tmp/notes.md"',publisher)
         self.assertIn('--notes-file "$tmp/notes.md"',publisher)
-        self.assertIn('Draft release notes differ from exact source',publisher)
+        self.assertEqual(publisher.count('--verify-body "$tmp/notes.md"'),3)
+        self.assertIn('--verify-apk "$apk"',(ROOT/'release/inspect-apk.sh').read_text())
+
+    def test_real_zip_alias_duplicate_and_exact_bytes(self):
+        apk=self.root/"fixture.apk"
+        name="assets/changelog.json"
+        expected=(ROOT/changes.CATALOG).read_bytes()
+        def make(entries):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore",UserWarning)
+                with zipfile.ZipFile(apk,"w") as z:
+                    for key,data in entries:z.writestr(key,data)
+        make([(name,expected)])
+        changes.verify_apk(apk,self.root)
+        for entries in ([(name,expected),(name,expected)],[(name,expected+b"x")],[("other",expected)]):
+            make(entries)
+            with self.assertRaises(ValueError):changes.verify_apk(apk,self.root)
+        # Construct a raw ZIP name with embedded NUL in both local and
+        # central headers: ZipInfo.filename truncates it and would alias.
+        make([(name+"XX",expected)])
+        apk.write_bytes(apk.read_bytes().replace((name+"XX").encode(),(name+"\x00X").encode()))
+        with zipfile.ZipFile(apk) as z:
+            self.assertEqual(z.infolist()[0].filename,name)
+            self.assertNotEqual(z.infolist()[0].orig_filename,name)
+        with self.assertRaises(ValueError):changes.verify_apk(apk,self.root)
+
+    def test_bounded_remote_body_exact_and_duplicates(self):
+        expected=self.root/"notes.md";expected.write_bytes(b"Current notes\n")
+        for value in ("Current notes","Current notes\n"):
+            changes.verify_body(expected,io.BytesIO(json.dumps({"body":value}).encode()))
+        for payload in (b'{"body":"Current notes","body":"Current notes"}',
+                        b'{"body":"Current notes\\n\\n"}',
+                        b'{"body":"Current notes ","extra":false}',
+                        b'{"body":null}',b' '*262145):
+            with self.assertRaises(ValueError):changes.verify_body(expected,io.BytesIO(payload))
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--apk",type=Path);arg=p.parse_args()
     if arg.apk:
-        with zipfile.ZipFile(arg.apk) as z:
-            name="assets/changelog.json"
-            assert z.namelist().count(name)==1
-            assert z.read(name)==(ROOT/changes.CATALOG).read_bytes()
+        changes.verify_apk(arg.apk)
         print("Built APK has exactly one byte-identical changelog")
     else: unittest.main(argv=[sys.argv[0]])

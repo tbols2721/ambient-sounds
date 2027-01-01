@@ -178,10 +178,12 @@ private struct ChangeNotesView: View {
                 Text("The bundled changelog is unavailable or has no iPhone entries in this build.")
             }
             ForEach(releases) { release in
-                Section("\(release.version) · \(release.date)") {
+                Section {
                     ForEach(Array(release.changes.enumerated()),id:\.offset) { _, change in
                         Text("\(change.kind) · \(change.text)")
                     }
+                } header: {
+                    Text("\(release.version) · \(release.date)").accessibilityIdentifier("changelog.version."+release.version)
                 }
             }
             Section { Text("Dates record changes, not publication times.").font(.footnote) }
