@@ -256,7 +256,8 @@ public final class MainActivity extends Activity {
         bar.setThumbTintList(ColorStateList.valueOf(INK));
         bar.setSplitTrack(false);
         bar.setPadding(dp(8),0,dp(8),0);
-        parent.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+        // Native SeekBar's default measured height can be smaller than its suggested minimum.
+        parent.addView(bar,new LinearLayout.LayoutParams(-1,dp(48)));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar b,int n,boolean user){
                 if(!user)return;

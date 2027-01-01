@@ -50,17 +50,23 @@ def rotate(landscape):
         if (w>h)==landscape:return
         time.sleep(.5)
     raise AssertionError("Emulator orientation did not change")
-def ensure_control(label,widget):
-    for _ in range(4):
-        try:return wait_text(label,seconds=3,widget=widget)
-        except AssertionError:swipe_scroll(True)
-    raise AssertionError("Control not reachable: "+label)
-def check_hit(node):
+def hit_bounds(node):
     density=adb("shell","wm","density")
     values=re.findall(r"(?:Physical|Override) density: (\d+)",density)
     scale=int(values[-1])/160
     x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
-    assert x2-x1>=47*scale and y2-y1>=47*scale,"Visible hit target smaller than 48dp"
+    return (x2-x1)/scale,(y2-y1)/scale
+def check_hit(node):
+    w,h=hit_bounds(node)
+    assert w>=47 and h>=47,f"Visible hit target smaller than 48dp: {w:.1f}×{h:.1f}dp {node.get('content-desc') or node.get('text')}"
+def ensure_control(label,widget):
+    for _ in range(4):
+        try:
+            node=wait_text(label,seconds=3,widget=widget)
+            if min(hit_bounds(node))>=47:return node
+        except AssertionError:pass
+        swipe_scroll(True)
+    raise AssertionError("Full 48dp control not reachable: "+label)
 def move_level(label,pattern):
     bar=ensure_control(label,"android.widget.SeekBar")
     check_hit(bar)
@@ -75,7 +81,7 @@ def move_level(label,pattern):
     raise AssertionError("Level change not reflected in UI: "+label)
 def scroll_top():
     for _ in range(4):
-        if any((n.get("text") or "").casefold() in ("play","stop") and n.get("class")=="android.widget.Button" for n in xml().iter("node")):return
+        if any(n.get("text")=="Ambient Sounds" and n.get("class")=="android.widget.TextView" for n in xml().iter("node")):return
         swipe_scroll(False)
     raise AssertionError("Transport button unreachable")
 
@@ -93,9 +99,7 @@ def choose_timer():
         spinner=next((n for n in xml().iter("node") if n.get("class")=="android.widget.Spinner" and n.get("content-desc")=="Sleep timer"),None)
         if spinner is not None:
             tap_node(spinner);tap("15 minutes")
-            for _ in range(4):
-                if any((n.get("text") or "").casefold()=="stop" for n in xml().iter("node")):break
-                swipe_scroll(False)
+            scroll_top()
             break
         swipe_scroll(True)
     else:raise AssertionError("Sleep timer spinner not visible")
