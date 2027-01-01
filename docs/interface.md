@@ -1,0 +1,24 @@
+# Interface: quiet cockpit
+
+The design uses a restrained graphite and crimson palette, original line icons, and a single clear transport action. Its goal is a low-friction UI, not a simulated vehicle instrument cluster. No logos, copied dashboards, animated gauges, moving backgrounds, or fabricated measurements.
+
+## Interaction
+
+- The large central Play/Stop action starts or ends playback using the existing service. The remembered selection and levels stay local; opening the app never starts audio.
+- Aircraft cabin and train interior are visually distinct primary tiles. Three compact noise buttons use the same checked-state control. Exactly one sound is selected; the current name stays above the transport.
+- Volume and bass use native seek controls and show their actual saved numbers. Bass is still limited to the existing +0–4 dB range.
+- Sleep timer is a native spinner. The countdown appears only while a timer is active. Stop clears the session countdown; a saved duration remains available for the next session.
+- Audio interruption options remain available below the core controls. Their behavior remains unchanged; a change applies on the next playback session.
+- Use the app in portrait, landscape, and at larger Android font settings. The layout stacks at narrow widths or large text, and uses two columns when wide enough. The fixed dark palette is intentional and remains independent of the system light/dark setting.
+
+## Accessibility and restraint
+
+Native buttons, radio buttons with checked state, sliders and a spinner retain platform accessibility semantics. Decorative icons and status dots are not separate interaction targets. The primary button and selectable controls have minimum 48 dp hit targets. The app uses a static state and countdown; no gratuitous animation or flashing. Text contrast and active controls have deterministic palette checks, with actual emulator accessibility-tree checks and screenshot review. This is not a claim of full TalkBack, switch-access, or WCAG conformance; those require direct assistive-technology testing.
+
+No medical or ADHD treatment effect is claimed. The app cannot guarantee hearing-safe sound pressure or that external warnings remain audible. No network, microphone, account, or analytics are added.
+
+## Evidence
+
+The pre-redesign UI was captured on an isolated Android API 35 emulator from the exact prior app source (public test-only baseline branch, [run 53148664870](https://github.com/tbols2721/ambient-sounds/actions/runs/53148664870)). It showed a large mint transport and five vertically stacked radio rows, with mix controls below the first screen on a 320×640 image. The redesign makes those selections compact and prioritizes the current sound and control hierarchy. The final acceptance requires actual ready, playing, levels, timer, landscape, larger-font, and system light/dark screenshots, plus ordinary and signed emulator playback and retention checks.
+
+References: [Android accessibility principles](https://developer.android.com/guide/topics/ui/accessibility/principles), [Android configuration changes](https://developer.android.com/guide/topics/resources/runtime-changes), [Android contrast recommendations](https://developer.android.com/design/ui/mobile/guides/foundations/accessibility).

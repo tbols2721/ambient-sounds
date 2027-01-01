@@ -25,6 +25,7 @@ jobs:
         run: |
           ./tests/verify-source.sh
           ./tests/test-dsp.sh
+          python3 tests/test-ui-palette.py
           python3 tests/test-release-bundle.py
           tests/test-release-plan.sh
       - name: Verify Gradle wrapper and scan secrets

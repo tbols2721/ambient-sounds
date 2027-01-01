@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ADB black-box smoke for an isolated, freshly provisioned Android emulator only."""
-import argparse, pathlib, re, subprocess, time, xml.etree.ElementTree as ET
+import argparse, pathlib, re, struct, subprocess, time, xml.etree.ElementTree as ET
 UI_PATH = "/data/local/tmp/ambient-smoke-ui.xml"
 P = "io.github.tbols2721.ambientsounds"
 def adb(*args, check=True):
@@ -16,7 +16,7 @@ def xml():
     result=adb("shell","uiautomator","dump",UI_PATH)
     if "dumped to:" not in result: raise RuntimeError("UI dump not ready: "+result.strip()[:180])
     return ET.fromstring(adb("shell","cat",UI_PATH))
-def wait_text(text,seconds=35):
+def wait_text(text,seconds=35,widget=None):
     end=time.monotonic()+seconds
     last="no valid UI tree"; seen=[]
     while time.monotonic()<end:
@@ -24,7 +24,7 @@ def wait_text(text,seconds=35):
             nodes=list(xml().iter("node"))
             seen=[n.get("text") or n.get("content-desc") for n in nodes if n.get("text") or n.get("content-desc")]
             for node in nodes:
-                if any((node.get(k) or "").casefold()==text.casefold() for k in ("text","content-desc")):return node
+                if (widget is None or node.get("class")==widget) and any((node.get(k) or "").casefold()==text.casefold() for k in ("text","content-desc")):return node
         except (RuntimeError, ET.ParseError, subprocess.SubprocessError) as ex:
             last=str(ex)[:240]
         time.sleep(.4)
@@ -34,6 +34,51 @@ def tap_node(node):
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 def tap(text):
     tap_node(wait_text(text))
+def sound(text):return wait_text(text,widget="android.widget.RadioButton")
+def select_sound(text):
+    tap_node(sound(text))
+    assert sound(text).get("checked")=="true","Sound selection did not become checked"
+def screen_size():
+    image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    return struct.unpack(">II",image[16:24])
+def rotate(landscape):
+    adb("shell","settings","put","system","accelerometer_rotation","0")
+    adb("shell","settings","put","system","user_rotation","1" if landscape else "0")
+    for _ in range(20):
+        w,h=screen_size()
+        if (w>h)==landscape:return
+        time.sleep(.5)
+    raise AssertionError("Emulator orientation did not change")
+def ensure_control(label,widget):
+    for _ in range(4):
+        try:return wait_text(label,seconds=3,widget=widget)
+        except AssertionError:swipe_scroll(True)
+    raise AssertionError("Control not reachable: "+label)
+def check_hit(node):
+    density=adb("shell","wm","density")
+    values=re.findall(r"(?:Physical|Override) density: (\d+)",density)
+    scale=int(values[-1])/160
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+    assert x2-x1>=47*scale and y2-y1>=47*scale,"Visible hit target smaller than 48dp"
+def move_level(label,pattern):
+    bar=ensure_control(label,"android.widget.SeekBar")
+    check_hit(bar)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",bar.get("bounds","")))
+    # Native SeekBar input near the 70% mark. Derive from actual UI bounds.
+    adb("shell","input","tap",str(x1+(x2-x1)*7//10),str((y1+y2)//2))
+    for _ in range(5):
+        values=[n.get("text","") for n in xml().iter("node")]
+        matches=[v for v in values if re.fullmatch(pattern,v)]
+        if matches:return matches[0]
+        time.sleep(.4)
+    raise AssertionError("Level change not reflected in UI: "+label)
+def scroll_top():
+    for _ in range(4):
+        if any((n.get("text") or "").casefold() in ("play","stop") and n.get("class")=="android.widget.Button" for n in xml().iter("node")):return
+        swipe_scroll(False)
+    raise AssertionError("Transport button unreachable")
+
 def swipe_scroll(down):
     tree=xml()
     scroll=next(n for n in tree.iter("node") if n.get("class")=="android.widget.ScrollView")
@@ -71,7 +116,9 @@ def wait_fg(expected,seconds=20):
         time.sleep(.25)
     raise AssertionError("Foreground playback mismatch")
 def launch():
-    adb("shell","am","start","-W","-n",P+"/.MainActivity")
+    result=adb("shell","am","start","-W","-n",P+"/.MainActivity")
+    m=re.search(r"TotalTime:\s*(\d+)",result)
+    if m:print("Emulator activity launch TotalTime ms:",m.group(1))
 if __name__=="__main__":
     q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);q.add_argument("--previous-apk");q.add_argument("--screenshots",type=pathlib.Path);a=q.parse_args()
     CAPTURE=a.screenshots
@@ -83,8 +130,7 @@ if __name__=="__main__":
     if a.previous_apk:
         adb("install",a.previous_apk)
         launch();wait_text("Play")
-        tap("Train interior")
-        assert wait_text("Train interior").get("checked")=="true"
+        select_sound("Train interior")
         adb("shell","am","force-stop",P)
         wait_fg(False)
     adb("install","-r",a.apk)
@@ -93,25 +139,54 @@ if __name__=="__main__":
     launch();wait_text("Play")
     screenshot("01-ready")
     if a.previous_apk:
-        assert wait_text("Train interior").get("checked")=="true","Previous signed app settings lost on upgrade"
-    tap("Train interior")
+        assert sound("Train interior").get("checked")=="true","Previous signed app settings lost on upgrade"
+    check_hit(wait_text("Play",widget="android.widget.Button"))
+    for name in ("Aircraft cabin","White noise","Pink noise","Brown noise","Train interior"):
+        check_hit(sound(name));select_sound(name)
+    volume=move_level("Volume",r"(?:[5-8]\d)%")
+    bass=move_level("Bass",r"\+[2-3]\.\d dB")
+    screenshot("02-levels")
+    scroll_top()
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
-    screenshot("02-playing")
+    screenshot("03-playing")
     choose_timer()
-    screenshot("03-timer")
+    screenshot("04-timer")
     assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
+    rotate(True);wait_text("Stop");wait_fg(True);screenshot("05-landscape")
+    rotate(False);wait_text("Stop");wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_HOME")
     time.sleep(3);wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_SLEEP");time.sleep(5);wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard");launch();wait_text("Stop")
     tap("Stop");wait_text("Play");wait_fg(False)
-    screenshot("04-stopped")
+    screenshot("06-stopped")
     assert not any((n.get("text") or "").startswith("Stops in ") for n in xml().iter("node")),"Stop did not clear timer"
     adb("shell","am","force-stop",P);time.sleep(1);wait_fg(False)
     launch();wait_text("Play")
-    train=wait_text("Train interior");assert train.get("checked")=="true","Sound setting not retained"
+    train=sound("Train interior");assert train.get("checked")=="true","Sound setting not retained"
+    ensure_control("Volume","android.widget.SeekBar")
+    assert any(n.get("text")==volume for n in xml().iter("node")),"Volume not retained"
+    ensure_control("Bass","android.widget.SeekBar")
+    assert any(n.get("text")==bass for n in xml().iter("node")),"Bass not retained"
+    scroll_top()
+    # Verify reflow at increased system font scale on this isolated emulator.
+    original_scale=adb("shell","settings","get","system","font_scale").strip()
+    try:
+        adb("shell","settings","put","system","font_scale","1.5");time.sleep(1);launch()
+        check_hit(wait_text("Play",widget="android.widget.Button"));screenshot("07-large-text")
+        assert not fg(),"Unexpected playback after font configuration change"
+    finally:
+        if original_scale=="null":adb("shell","settings","delete","system","font_scale")
+        else:adb("shell","settings","put","system","font_scale",original_scale)
+        time.sleep(1);launch();wait_text("Play")
     assert not fg(),"Unexpected restart"
+    adb("shell","cmd","uimode","night","no");time.sleep(.5);launch();wait_text("Play")
+    screenshot("08-system-light")
+    assert not fg(),"Unexpected playback after light system setting"
+    adb("shell","cmd","uimode","night","yes");time.sleep(.5);launch();wait_text("Play")
+    screenshot("09-system-dark")
+    assert not fg(),"Unexpected playback after dark system setting"
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
     adb("shell","am","force-stop",P);wait_fg(False)
     adb("shell","rm","-f",UI_PATH)
