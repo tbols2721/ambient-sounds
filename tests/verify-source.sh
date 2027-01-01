@@ -14,5 +14,13 @@ assert services['.PlaybackService'][a+'foregroundServiceType']=='mediaPlayback'
 assert services['.AmbientTile'][a+'permission']=='android.permission.BIND_QUICK_SETTINGS_TILE'
 assert not app.findall('receiver')
 assert not app.findall('provider')
+assert app.attrib[a+'dataExtractionRules']=='@xml/data_extraction_rules'
+backup=E.parse('app/src/main/res/xml/data_extraction_rules.xml').getroot()
+domains={'root','file','database','sharedpref','external','device_root','device_file','device_database','device_sharedpref'}
+assert backup.tag=='data-extraction-rules' and {x.tag for x in backup}=={'cloud-backup','device-transfer'}
+for section in backup:
+ assert all(x.tag=='exclude' and x.attrib.get('path')=='.' for x in section)
+ assert {x.attrib['domain'] for x in section}==domains and len(section)==len(domains)
+
 print('Manifest privacy/export allowlist passed')
 PY

@@ -7,6 +7,9 @@
 - [Platform MediaSession](https://developer.android.com/reference/android/media/session/MediaSession)
 - [MediaStyle notification](https://developer.android.com/reference/android/app/Notification.MediaStyle)
 - [Quick Settings TileService](https://developer.android.com/reference/android/service/quicksettings/TileService)
+- [Android notification runtime permission and media-session exemption](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
+- [Android Auto Backup and device-transfer rules](https://developer.android.com/identity/data/autobackup)
+- [Gradle dependency verification](https://docs.gradle.org/current/userguide/dependency_verification.html)
 - [JDK and Android Gradle Plugin requirements](https://developer.android.com/build/releases/gradle-plugin)
 
 Original procedural sound synthesis and app UI are not copied from Apple or recordings. No third-party audio assets. Framework icons are Android platform resources. These references concern implementation behavior, not endorsement or verified device performance.

@@ -33,17 +33,17 @@ jobs:
           curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --max-time 120 https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz -o "$scanner/gitleaks.tar.gz"
           echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $scanner/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$scanner/gitleaks.tar.gz" -C "$scanner" gitleaks
-          "$scanner/gitleaks" dir . --redact --no-banner
-          "$scanner/gitleaks" git . --redact --no-banner
+          printf '[extend]\nuseDefault = true\n' > "$scanner/config.toml"
+          touch "$scanner/empty.ignore"
+          for mode in dir git; do
+            "$scanner/gitleaks" "$mode" . --redact --no-banner --config "$scanner/config.toml" --gitleaks-ignore-path "$scanner/empty.ignore" --ignore-gitleaks-allow
+          done
       - name: Install pinned SDK components
         run: ./tests/install-sdk-ci.sh
       - name: Build and lint
         run: |
-          if [ -f gradle/verification-metadata.xml ]; then
-            ./gradlew --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:lintDebug
-          else
-            ./gradlew --no-daemon --console=plain --max-workers=2 --write-verification-metadata sha256 :app:assembleDebug :app:lintDebug
-          fi
+          test -s gradle/verification-metadata.xml
+          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:lintDebug
       - name: Report lint findings on failure
         if: failure()
         run: |
@@ -83,7 +83,8 @@ jobs:
         run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
       - name: Build exact checked source
         run: |
-          ./gradlew --no-daemon --console=plain --max-workers=2 :app:assembleDebug
+          test -s gradle/verification-metadata.xml
+          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # existing verified project pin
         with:
           api-level: 35
