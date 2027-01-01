@@ -54,7 +54,10 @@ def assert_selected_sound(text):
     tap("Close")
 def select_sound(text):
     open_library(category_for(text))
-    node=sound(text);check_hit(node);tap_node(node)
+    node=sound(text);check_hit(node)
+    detail={"737 cabin":"Recorded · 3m 30s loop","A320 cabin":"Recorded · 4m loop"}.get(text,"Generated · continuous")
+    assert node.get("content-desc")==text+", "+detail,"Catalog provenance not exposed in native accessible selection"
+    tap_node(node)
     assert_selected_sound(text)
 def select_prior_sound(text):
     # v0.1.0 used the direct radio list. Keep the actual legacy entry point
