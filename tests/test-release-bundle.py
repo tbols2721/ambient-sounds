@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic release artifact binding; no GitHub or credentials."""
-import hashlib,os,pathlib,subprocess,sys,tempfile,unittest,json
+import hashlib,os,pathlib,subprocess,sys,tempfile,unittest,json,shutil
 SCRIPT=pathlib.Path(__file__).resolve().parents[1]/"release/bundle.py"
 class BundleTest(unittest.TestCase):
     def setUp(self):
@@ -34,4 +34,45 @@ class BundleTest(unittest.TestCase):
         self.plan["previous_sha256"]=hashlib.sha256(b"synthetic previous").hexdigest();self.write_plan();self.execute("create")
         (self.d/"previous.apk").write_bytes(b"changed");self.execute("verify",expected=False)
         (self.d/"previous.apk").write_bytes(b"synthetic previous");f=self.d/"manifest.json";f.write_text(f.read_text().replace('"schema": 1','"schema": 1, "schema": 1'));self.execute("verify",expected=False)
+    def test_pinned_id_download_layout(self):
+        # ID mode in the pinned download-artifact action defaults to an
+        # artifact-name child directory; merge-multiple=true places the sole
+        # validated ID directly at the expected bundle root.
+        self.execute("create")
+        for stage in ("unsigned","signed"):
+            if stage=="signed":
+                (self.d/"manifest.json").unlink()
+                (self.d/"unsigned.apk").rename(self.d/"signed.apk")
+                self.execute("create","signed")
+            child=self.d/(stage+"-1-2")
+            child.mkdir()
+            for item in list(self.d.iterdir()):
+                if item!=child:shutil.move(str(item),child/item.name)
+            self.execute("verify",stage,False)
+            for item in list(child.iterdir()):shutil.move(str(item),self.d/item.name)
+            child.rmdir()
+            self.execute("verify",stage)
+    def test_exact_single_artifact_selector(self):
+        guard=SCRIPT.with_name("validate-artifact-id.sh")
+        for value in ("1","18404215191","9007199254740991"):
+            r=subprocess.run([str(guard)],env={**self.env,"ARTIFACT_ID":value},capture_output=True)
+            self.assertEqual(r.returncode,0,value)
+        for value in ("","0","01","1,2","1 2"," 1","1,","-1","1.5","1e2","1\n2","9007199254740992","99999999999999999"):
+            r=subprocess.run([str(guard)],env={**self.env,"ARTIFACT_ID":value},capture_output=True)
+            self.assertNotEqual(r.returncode,0,value)
+    def test_workflow_download_contract(self):
+        workflow=(SCRIPT.parents[1]/".github/workflows/release.yml").read_text()
+        pin="      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093"
+        self.assertEqual(workflow.count(pin),3)
+        for expression,dest,count in (
+            ("needs.verified-unsigned.outputs.artifact","unsigned-artifact",1),
+            ("needs.sign.outputs.artifact","signed-artifact",2),
+        ):
+            selector="${{ "+expression+" }}"
+            guard="      - name: Require one exact artifact ID\n        env:\n          ARTIFACT_ID: "+selector+"\n        run: release/validate-artifact-id.sh\n"
+            expected=guard+pin+"\n        with:\n          artifact-ids: "+selector+"\n          path: "+dest
+            self.assertEqual(workflow.count(expected),count)
+            for tail in workflow.split(expected)[1:]:
+                block=tail.split("\n      - ",1)[0]
+                self.assertIn("\n          merge-multiple: true",block)
 if __name__=="__main__":unittest.main()

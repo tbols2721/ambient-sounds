@@ -94,10 +94,17 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: ./tests/install-sdk-ci.sh
+      - name: Require one exact artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.verified-unsigned.outputs.artifact }}
+        run: release/validate-artifact-id.sh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           artifact-ids: ${{ needs.verified-unsigned.outputs.artifact }}
           path: unsigned-artifact
+          # The pinned ID mode otherwise adds the artifact-name subdirectory.
+          # Single numeric ID validated above; do not merge multiple artifacts.
+          merge-multiple: true
       - name: Validate actual exact unsigned artifact before secret step
         env:
           GH_TOKEN: ${{ github.token }}
@@ -137,10 +144,17 @@ jobs:
         with:
           ref: ${{ env.SOURCE }}
           persist-credentials: false
+      - name: Require one exact artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.sign.outputs.artifact }}
+        run: release/validate-artifact-id.sh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           artifact-ids: ${{ needs.sign.outputs.artifact }}
           path: signed-artifact
+          # The pinned ID mode otherwise adds the artifact-name subdirectory.
+          # Single numeric ID validated above; do not merge multiple artifacts.
+          merge-multiple: true
       - run: ./tests/install-sdk-ci.sh
       - name: Verify signed artifact and exact tested main
         env:
@@ -176,10 +190,17 @@ jobs:
         with:
           ref: ${{ env.SOURCE }}
           persist-credentials: false
+      - name: Require one exact artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.sign.outputs.artifact }}
+        run: release/validate-artifact-id.sh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           artifact-ids: ${{ needs.sign.outputs.artifact }}
           path: signed-artifact
+          # The pinned ID mode otherwise adds the artifact-name subdirectory.
+          # Single numeric ID validated above; do not merge multiple artifacts.
+          merge-multiple: true
       - run: ./tests/install-sdk-ci.sh
       - name: Verify and publish without signing secrets
         env:
