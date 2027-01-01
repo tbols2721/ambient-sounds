@@ -24,3 +24,6 @@ for section in backup:
 
 print('Manifest privacy/export allowlist passed')
 PY
+
+python3 tests/verify-recordings.py
+python3 tests/test-recordings.py

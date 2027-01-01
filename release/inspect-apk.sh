@@ -14,6 +14,11 @@ else
 [[ "$version" == "$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'$/\1/p" app/build.gradle)" ]]
 [[ "$code" == "$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\)$/\1/p' app/build.gradle)" ]]
 fi
+# Prior immutable releases can legitimately predate this audio library; keep their
+# original package, SDK, version, signature and lineage checks without requiring new assets.
+if [[ "$mode" == unsigned || "$mode" == signed ]]; then
+  python3 tests/verify-recordings.py "$apk" >&2
+fi
 [[ "$(sed -n "s/^sdkVersion:'\([^']*\)'$/\1/p" <<<"$badging")" == 26 ]]
 [[ "$(sed -n "s/^targetSdkVersion:'\([^']*\)'$/\1/p" <<<"$badging")" == 35 ]]
 if [[ "$mode" == unsigned ]]; then

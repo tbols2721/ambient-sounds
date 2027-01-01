@@ -7,7 +7,11 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/test/release" "$tmp/test/tests" "$tmp/test/app"
 cp release/{inspect-apk,sign}.sh "$tmp/test/release/"
-cp tests/verify-apk.sh "$tmp/test/tests/"
+cp tests/verify-apk.sh tests/verify-recordings.py "$tmp/test/tests/"
+recording_path=app/src/main/java/io/github/tbols2721/ambientsounds
+mkdir -p "$tmp/test/$recording_path" "$tmp/test/app/src/main/assets"
+cp "$recording_path/RecordingSpec.java" "$tmp/test/$recording_path/"
+cp -r app/src/main/assets/audio "$tmp/test/app/src/main/assets/"
 cp app/build.gradle "$tmp/test/app/"
 cd "$tmp/test"
 export RUNNER_TEMP="$tmp"

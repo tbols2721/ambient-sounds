@@ -8,9 +8,9 @@ run_id="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SOURCE&bra
 gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100&filter=latest" | python3 -c '
 import json,sys
 jobs=json.load(sys.stdin)["jobs"]
-expected={"Source, DSP, Android build and lint","Android emulator smoke"}
+expected={"Source, DSP, Android build and lint","Android emulator smoke","Android API 26 recording decode and playback"}
 for name in expected:
     found=[j for j in jobs if j["name"]==name]
     assert len(found)==1 and found[0]["status"]=="completed" and found[0]["conclusion"]=="success", name
-print("Verified both exact main CI gates")
+print("Verified all exact main CI gates")
 '

@@ -34,7 +34,12 @@ mode="${MODE:-none}"
 case "$*" in
   *git/ref/heads/main*) printf '%s\n' "$SOURCE";;
   *actions/workflows/ci.yml/runs*) printf '1\n';;
-  *actions/runs/1/jobs*) printf '%s\n' '{"jobs":[{"name":"Source, DSP, Android build and lint","status":"completed","conclusion":"success"},{"name":"Android emulator smoke","status":"completed","conclusion":"success"}]}';;
+  *actions/runs/1/jobs*)
+    if [[ "$mode" == missing-minsdk ]]; then
+      printf '%s\n' '{"jobs":[{"name":"Source, DSP, Android build and lint","status":"completed","conclusion":"success"},{"name":"Android emulator smoke","status":"completed","conclusion":"success"}]}'
+    else
+      printf '%s\n' '{"jobs":[{"name":"Source, DSP, Android build and lint","status":"completed","conclusion":"success"},{"name":"Android emulator smoke","status":"completed","conclusion":"success"},{"name":"Android API 26 recording decode and playback","status":"completed","conclusion":"success"}]}'
+    fi;;
   *releases?per_page*)
     case "$mode" in
       malformed) printf 'malformed\n';;
@@ -69,7 +74,7 @@ MOCK
 chmod +x bin/gh
 [[ "$(release/plan.sh out)" == true ]]
 [[ "$(release/plan.sh plan-only out/plan.json)" == true ]]
-for mode in malformed orphan fail; do
+for mode in malformed orphan fail missing-minsdk; do
   if MODE="$mode" release/plan.sh plan-only out/plan.json; then echo "Accepted invalid plan $mode";exit 1;fi
 done
 if MODE=prior release/plan.sh plan-only out/plan.json; then echo 'Accepted changed first-release predecessor';exit 1;fi
