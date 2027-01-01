@@ -222,6 +222,8 @@ if __name__=="__main__":
     try:
         adb("shell","settings","put","system","font_scale","1.5");time.sleep(1);launch()
         check_hit(wait_text("Play",widget="android.widget.Button"));screenshot("09-large-text")
+        aircraft=ensure_control("Aircraft","android.widget.Button");check_hit(aircraft);screenshot("09b-large-text-library")
+        assert hit_bounds(aircraft)[0]>=180,"Large-text library did not reflow to full-width rows"
         assert not fg(),"Unexpected playback after font configuration change"
     finally:
         if original_scale=="null":adb("shell","settings","delete","system","font_scale")

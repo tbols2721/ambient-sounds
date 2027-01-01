@@ -198,25 +198,29 @@ public final class MainActivity extends Activity {
         LinearLayout box=card(parent,false);
         box.addView(section("SOUND LIBRARY"));
         gap(box,7);
-        LinearLayout row=horizontal();
-        categoryTile(row,SoundLibrary.Category.TRAIN,R.drawable.ic_train,false);
-        categoryTile(row,SoundLibrary.Category.AIRCRAFT,R.drawable.ic_aircraft,false);
-        categoryTile(row,SoundLibrary.Category.NOISE,R.drawable.ic_white,true);
+        // Full-width rows at larger text sizes prevent orphan letters or
+        // reducing the user's font setting to fit three columns.
+        boolean stacked=getResources().getConfiguration().fontScale>1.25f;
+        LinearLayout row=stacked?vertical():horizontal();
+        categoryTile(row,SoundLibrary.Category.TRAIN,R.drawable.ic_train,false,stacked);
+        categoryTile(row,SoundLibrary.Category.AIRCRAFT,R.drawable.ic_aircraft,false,stacked);
+        categoryTile(row,SoundLibrary.Category.NOISE,R.drawable.ic_white,true,stacked);
         box.addView(row,new LinearLayout.LayoutParams(-1,-2));
     }
-    private void categoryTile(LinearLayout row,SoundLibrary.Category category,int icon,boolean last){
+    private void categoryTile(LinearLayout row,SoundLibrary.Category category,int icon,boolean last,boolean stacked){
         Button tile=new Button(this);
         tile.setText(category.title);
         tile.setContentDescription("Browse "+category.title+" sounds");
         tile.setTextColor(INK);tile.setTextSize(14);tile.setAllCaps(false);
-        tile.setTypeface(MEDIUM);tile.setGravity(Gravity.CENTER);
-        tile.setSingleLine(false);tile.setCompoundDrawablePadding(dp(5));
-        tile.setPadding(dp(5),dp(8),dp(5),dp(8));
-        tile.setMinimumHeight(dp(70));tile.setMinHeight(dp(70));tile.setMinWidth(0);
+        tile.setTypeface(MEDIUM);tile.setGravity(stacked?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
+        tile.setSingleLine(false);tile.setCompoundDrawablePadding(dp(stacked?10:5));
+        tile.setPadding(dp(stacked?12:5),dp(8),dp(stacked?12:5),dp(8));
+        tile.setMinimumHeight(dp(stacked?56:70));tile.setMinHeight(dp(stacked?56:70));tile.setMinWidth(0);
         tile.setBackground(choiceBackground());
-        tile.setCompoundDrawablesRelative(null,glyph(icon,26,MUTED),null,null);
-        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);
-        if(!last)params.setMarginEnd(dp(6));
+        if(stacked)tile.setCompoundDrawablesRelative(glyph(icon,26,MUTED),null,null,null);
+        else tile.setCompoundDrawablesRelative(null,glyph(icon,26,MUTED),null,null);
+        LinearLayout.LayoutParams params=stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+        if(!last){if(stacked)params.bottomMargin=dp(6);else params.setMarginEnd(dp(6));}
         row.addView(tile,params);
         categoryButtons.put(category,tile);
         tile.setOnClickListener(v->showLibrary(category));
@@ -261,7 +265,7 @@ public final class MainActivity extends Activity {
                 view.setSelected(active);
                 view.setTypeface(active?Typeface.DEFAULT_BOLD:MEDIUM);
                 Drawable[] icons=view.getCompoundDrawablesRelative();
-                if(icons[1]!=null)icons[1].setTint(active?ACCENT:MUTED);
+                for(Drawable icon:icons)if(icon!=null)icon.setTint(active?ACCENT:MUTED);
             }
         }
         if(selectedSound!=null)selectedSound.setText(sound.label);

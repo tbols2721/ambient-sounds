@@ -10,7 +10,7 @@ The design uses a restrained graphite and crimson palette, original line icons, 
 - Volume and bass use native seek controls and show their actual saved numbers. Bass is still limited to the existing +0–4 dB range.
 - Sleep timer is a native spinner. The countdown appears only while a timer is active. Stop clears the session countdown; a saved duration remains available for the next session.
 - Audio interruption options remain available below the core controls. Their behavior remains unchanged; a change applies on the next playback session.
-- Use the app in portrait at both compact and 393dp phone widths, landscape, and at larger Android font settings. The layout stacks at narrow widths or large text, and uses two columns when wide enough. The fixed dark palette is intentional and remains independent of the system light/dark setting.
+- Use the app in portrait at both compact and 393dp phone widths, landscape, and at larger Android font settings. The layout stacks at narrow widths or large text, and uses two columns when wide enough. At larger text settings the category cards become full-width rows instead of splitting words into orphan letters or shrinking fonts. The fixed dark palette is intentional and remains independent of the system light/dark setting.
 
 ## Accessibility and restraint
 
