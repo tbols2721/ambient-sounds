@@ -7,8 +7,12 @@ badging="$("$tools/aapt" dump badging "$apk")"
 version="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<<"$badging")"
 code="$(sed -n "s/^package: .*versionCode='\([^']*\)'.*/\1/p" <<<"$badging")"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[1-9][0-9]{0,9}$ ]]
+if [[ "$mode" == prior ]]; then
+  [[ "$version" == "${3:?expected prior version}" && "$code" == "${4:?expected prior code}" ]]
+else
 [[ "$version" == "$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'$/\1/p" app/build.gradle)" ]]
 [[ "$code" == "$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\)$/\1/p' app/build.gradle)" ]]
+fi
 [[ "$(sed -n "s/^sdkVersion:'\([^']*\)'$/\1/p" <<<"$badging")" == 26 ]]
 [[ "$(sed -n "s/^targetSdkVersion:'\([^']*\)'$/\1/p" <<<"$badging")" == 35 ]]
 if [[ "$mode" == unsigned ]]; then
@@ -26,8 +30,11 @@ with zipfile.ZipFile(p) as z:
         f.seek(z.start_dir-16)
         assert f.read(16)!=b"APK Sig Block 42"
 PY2
-  if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Expected unsigned APK'; exit 1; fi
-elif [[ "$mode" == signed ]]; then
+  set +e
+  report="$("$tools/apksigner" verify "$apk" 2>&1)"; result=$?
+  set -e
+  [[ "$result" == 1 ]] && grep -qx "DOES NOT VERIFY" <<<"$report" && grep -qx "ERROR: Missing META-INF/MANIFEST.MF" <<<"$report" || { echo "Unexpected unsigned validation result"; exit 1; }
+elif [[ "$mode" == signed || "$mode" == prior ]]; then
   pin="$(cat release/signing-cert.sha256)"
   [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
   actual="$("$tools/apksigner" verify --verbose --print-certs "$apk")"
