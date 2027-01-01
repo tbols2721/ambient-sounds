@@ -18,6 +18,7 @@ import MediaPlayer
     private var engine: AVAudioEngine?
     private var node: AVAudioSourceNode?
     private var engineObservation: NSObjectProtocol?
+    private var engineObservationToken: UUID?
     private var generation: UInt64 = 0
     private var deadline: TimeInterval?
     private var timer: Timer?
@@ -75,31 +76,31 @@ import MediaPlayer
             newEngine.attach(newNode); newEngine.connect(newNode,to:newEngine.mainMixerNode,format:format)
             engine = newEngine; node = newNode; activeSource = source; configure(); newEngine.prepare(); try newEngine.start()
             store(source.sound); playing = true; status = "Playing"
-            observeEngine(newEngine)
+            let token=observeEngine(newEngine)
             // A configuration change can happen during engine startup before
             // registration. Never publish a stopped engine as playing.
-            guard newEngine.isRunning else { engineChanged(newEngine); return }
+            guard newEngine.isRunning else { engineChanged(identity:ObjectIdentifier(newEngine),token:token); return }
             if !hadPlayback { resetTimer() }
             publishMedia()
         } catch { stop(reason:"Sound unavailable. Try again.") }
     }
-    private func observeEngine(_ observed: AVAudioEngine) {
-        engineObservation = NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:observed,queue:nil) { [weak self, weak observed] _ in
-            // Apple warns that engine deallocation in this callback can
-            // deadlock. Defer the identity/state check and teardown to the
-            // main actor, outside the notification callback's call stack.
-            Task { @MainActor [weak self, weak observed] in
-                guard let observed else { return }
-                self?.engineChanged(observed)
-            }
+    private func observeEngine(_ observed: AVAudioEngine) -> UUID {
+        let identity = ObjectIdentifier(observed), token = UUID()
+        engineObservationToken = token
+        engineObservation = NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:observed,queue:nil) { [weak self] _ in
+            // Capture only Sendable immutable identity values across queues.
+            // The main actor resolves its own current engine, avoiding both
+            // stale pointers and a synchronous AVAudioEngine callback teardown.
+            Task { @MainActor [weak self] in self?.engineChanged(identity:identity,token:token) }
         }
+        return token
     }
-    private func engineChanged(_ observed: AVAudioEngine) {
-        guard EngineChangePolicy.shouldStop(observed:ObjectIdentifier(observed),current:engine.map { ObjectIdentifier($0) },playing:playing,running:observed.isRunning) else { return }
+    private func engineChanged(identity:ObjectIdentifier,token:UUID) {
+        guard let current=engine, EngineChangePolicy.shouldStop(observed:identity,current:ObjectIdentifier(current),observedToken:token,currentToken:engineObservationToken,playing:playing,running:current.isRunning) else { return }
         stop(reason:"Audio configuration changed. Tap Play to resume.")
     }
     private func tearDownEngine() {
-        if let engineObservation { NotificationCenter.default.removeObserver(engineObservation) }; engineObservation = nil
+        if let engineObservation { NotificationCenter.default.removeObserver(engineObservation) }; engineObservation = nil; engineObservationToken = nil
         // Retire this engine's identity before intentional stop, so any
         // previously enqueued notification cannot stop a replacement.
         let previousEngine = engine, previousNode = node

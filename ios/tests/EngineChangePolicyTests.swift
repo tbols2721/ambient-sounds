@@ -1,15 +1,15 @@
+import Foundation
+
 @main struct EngineChangePolicyTests {
     static func main() {
         final class EngineIdentity {}
-        let old = EngineIdentity(), current = EngineIdentity()
-        // Old/stopped and intentional teardown notifications are stale.
-        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(old),current:ObjectIdentifier(current),playing:true,running:false))
-        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(old),current:nil,playing:true,running:false))
-        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(current),current:ObjectIdentifier(current),playing:false,running:false))
-        // Current still-running engine remains active; a stopped current
-        // engine must clear session state without automatic resumption.
-        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(current),current:ObjectIdentifier(current),playing:true,running:true))
-        precondition(EngineChangePolicy.shouldStop(observed:ObjectIdentifier(current),current:ObjectIdentifier(current),playing:true,running:false))
-        print("Engine configuration identity/active-state policy: 5 cases passed")
+        let old = EngineIdentity(), current = EngineIdentity(), token = UUID(), stale = UUID()
+        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(old),current:ObjectIdentifier(current),observedToken:token,currentToken:token,playing:true,running:false))
+        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(old),current:nil,observedToken:token,currentToken:nil,playing:true,running:false))
+        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(current),current:ObjectIdentifier(current),observedToken:stale,currentToken:token,playing:true,running:false))
+        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(current),current:ObjectIdentifier(current),observedToken:token,currentToken:token,playing:false,running:false))
+        precondition(!EngineChangePolicy.shouldStop(observed:ObjectIdentifier(current),current:ObjectIdentifier(current),observedToken:token,currentToken:token,playing:true,running:true))
+        precondition(EngineChangePolicy.shouldStop(observed:ObjectIdentifier(current),current:ObjectIdentifier(current),observedToken:token,currentToken:token,playing:true,running:false))
+        print("Engine configuration identity/token/active-state policy: 6 cases passed")
     }
 }

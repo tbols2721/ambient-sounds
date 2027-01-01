@@ -9,7 +9,14 @@ final class CockpitTests: XCTestCase {
     }
     private func choose(_ category:String,_ id:String,_ title:String) {
         let group=app.buttons["category.\(category)"];visible(group);group.tap()
-        let sound=app.buttons["sound.\(id)"];XCTAssertTrue(sound.waitForExistence(timeout:10));sound.tap()
+        let sound=app.buttons["sound.\(id)"];XCTAssertTrue(sound.waitForExistence(timeout:10));XCTAssertTrue(sound.isHittable)
+        XCTAssertGreaterThanOrEqual(sound.frame.height,48); XCTAssertGreaterThanOrEqual(sound.frame.width,48)
+        XCTAssertGreaterThanOrEqual(sound.frame.width, app.frame.width * 0.6)
+        // Tap the native accessibility frame center, including the previously
+        // inert empty label area. The sheet must dismiss before selection.
+        sound.tap()
+        expectation(for:NSPredicate(format:"exists == false"),evaluatedWith:sound)
+        waitForExpectations(timeout:10)
         let label=app.staticTexts["selected.sound"]
         expectation(for:NSPredicate(format:"label == %@",title),evaluatedWith:label)
         waitForExpectations(timeout:30)
@@ -45,7 +52,9 @@ final class CockpitTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["selected.sound"].label,"Brown noise")
         XCTAssertTrue(app.buttons["favorite.select"].exists)
         XCTAssertEqual(app.buttons["transport"].label,"Play")
-        app.buttons["favorite.select"].tap()
+        let shortcut=app.buttons["favorite.select"]
+        XCTAssertGreaterThanOrEqual(shortcut.frame.height,48); XCTAssertGreaterThanOrEqual(shortcut.frame.width,app.frame.width * 0.6)
+        shortcut.tap()
         XCTAssertEqual(app.staticTexts["selected.sound"].label,"Deep rail")
         XCTAssertEqual(app.buttons["transport"].label,"Play")
         let shot=XCTAttachment(screenshot:app.screenshot());shot.lifetime = .keepAlways;add(shot)

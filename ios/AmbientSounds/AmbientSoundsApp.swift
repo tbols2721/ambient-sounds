@@ -30,7 +30,7 @@ struct Cockpit: View {
                     .accessibilityIdentifier("favorite.toggle")
                 }
                 if let favorite = playback.favorite {
-                    Button { playback.select(favorite) } label: { HStack { Image(systemName:"star.fill").foregroundStyle(accent); Text("Favorite · \(favorite.title)").font(.subheadline.weight(.semibold)); Spacer() }.padding(12).frame(minHeight:48) }
+                    Button { playback.select(favorite) } label: { HStack { Image(systemName:"star.fill").foregroundStyle(accent); Text("Favorite · \(favorite.title)").font(.subheadline.weight(.semibold)); Spacer() }.padding(12).frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle()) }
                     .buttonStyle(.plain).panel(panel).disabled(playback.preparing).accessibilityIdentifier("favorite.select")
                 }
                 if widthClass == .regular && !textSize.isAccessibilitySize {
@@ -57,7 +57,7 @@ struct Cockpit: View {
                         HStack(alignment:.center,spacing:12) {
                             Image(systemName:playback.selected == sound ? "largecircle.fill.circle" : "circle").foregroundStyle(accent)
                             VStack(alignment:.leading,spacing:4) { Text(sound.title).font(.headline); Text(sound.detail).font(.caption).foregroundStyle(.secondary) }; Spacer()
-                        }.frame(minHeight:48)
+                        }.frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("sound.\(sound.rawValue)").accessibilityAddTraits(playback.selected == sound ? .isSelected : [])
                     .disabled(playback.preparing)
                 }.scrollContentBackground(.hidden).background(background).navigationTitle("\(group.rawValue) sounds")
