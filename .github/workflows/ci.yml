@@ -44,6 +44,11 @@ jobs:
           else
             ./gradlew --no-daemon --console=plain --max-workers=2 --write-verification-metadata sha256 :app:assembleDebug :app:lintDebug
           fi
+      - name: Report lint findings on failure
+        if: failure()
+        run: |
+          report=app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if [ -f "$report" ]; then cat "$report"; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: resolved-build-dependency-checksums
