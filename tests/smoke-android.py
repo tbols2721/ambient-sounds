@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """ADB black-box smoke for an isolated, freshly provisioned Android emulator only."""
-import argparse, re, subprocess, time, xml.etree.ElementTree as ET
+import argparse, pathlib, re, subprocess, time, xml.etree.ElementTree as ET
 UI_PATH = "/data/local/tmp/ambient-smoke-ui.xml"
 P = "io.github.tbols2721.ambientsounds"
 def adb(*args, check=True):
     return subprocess.run(["adb","-s",SERIAL,*args], check=check, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20).stdout
+def screenshot(name):
+    if not CAPTURE:return
+    CAPTURE.mkdir(parents=True,exist_ok=True)
+    image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    (CAPTURE/(name+".png")).write_bytes(image)
 def xml():
     adb("shell","rm","-f",UI_PATH)
     result=adb("shell","uiautomator","dump",UI_PATH)
@@ -67,7 +73,8 @@ def wait_fg(expected,seconds=20):
 def launch():
     adb("shell","am","start","-W","-n",P+"/.MainActivity")
 if __name__=="__main__":
-    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);q.add_argument("--previous-apk");a=q.parse_args()
+    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);q.add_argument("--previous-apk");q.add_argument("--screenshots",type=pathlib.Path);a=q.parse_args()
+    CAPTURE=a.screenshots
     SERIAL=a.serial
     if not re.fullmatch(r"emulator-\d+",SERIAL):raise SystemExit("Only an isolated emulator serial is permitted")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":raise SystemExit("Not an emulator")
@@ -84,11 +91,14 @@ if __name__=="__main__":
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard")
     launch();wait_text("Play")
+    screenshot("01-ready")
     if a.previous_apk:
         assert wait_text("Train interior").get("checked")=="true","Previous signed app settings lost on upgrade"
     tap("Train interior")
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
+    screenshot("02-playing")
     choose_timer()
+    screenshot("03-timer")
     assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
     adb("shell","input","keyevent","KEYCODE_HOME")
     time.sleep(3);wait_fg(True)
@@ -96,6 +106,7 @@ if __name__=="__main__":
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard");launch();wait_text("Stop")
     tap("Stop");wait_text("Play");wait_fg(False)
+    screenshot("04-stopped")
     assert not any((n.get("text") or "").startswith("Stops in ") for n in xml().iter("node")),"Stop did not clear timer"
     adb("shell","am","force-stop",P);time.sleep(1);wait_fg(False)
     launch();wait_text("Play")
