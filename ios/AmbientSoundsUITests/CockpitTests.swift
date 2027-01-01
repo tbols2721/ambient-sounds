@@ -51,7 +51,10 @@ final class CockpitTests: XCTestCase {
         reveal(current);XCTAssertTrue(current.label.contains("0.2.1"))
         reveal(app.staticTexts["Added · Read versioned changes offline under About and What's new."])
         reveal(app.staticTexts["changelog.version.0.2.0"])
-        reveal(app.staticTexts["Added · Initial native iPhone source candidate includes the cabin recordings, rail and noise, local settings, favorite and sleep timer. Unsigned test builds only."])
+        // XCUI subscripting interprets the string as an identifier; identifiers
+        // have a 128-character limit. Match the complete accessibility label.
+        let priorNote = app.staticTexts.matching(NSPredicate(format:"label == %@", "Added · Initial native iPhone source candidate includes the cabin recordings, rail and noise, local settings, favorite and sleep timer. Unsigned test builds only.")).firstMatch
+        reveal(priorNote)
         reveal(app.staticTexts["Dates record changes, not publication times."])
         XCTAssertFalse(app.staticTexts["changelog.version.0.1.0"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "First signed Android release")).firstMatch.exists)
