@@ -3,6 +3,7 @@ set -euo pipefail
 : "${REPO:?}" "${SOURCE:?}" "${RUNNER_TEMP:?}"
 [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
 apk="${1:?signed APK}"
+plan="${2:?exact reviewed release plan}"
 IFS=$'\t' read -r version code < <(release/inspect-apk.sh "$apk" signed)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[1-9][0-9]{0,9}$ ]]
 tag="v$version"
@@ -21,7 +22,7 @@ pathlib.Path("release.json").write_text(json.dumps(dict(schema=1,package="io.git
 PY
 )
 # Re-run plan after actual signed emulator test; no production key in this job.
-[[ "$(release/plan.sh plan-only)" == true ]]
+[[ "$(release/plan.sh plan-only "$plan")" == true ]]
 release/verify-main.sh
 gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | [.tag_name,.draft] | @tsv' >"$tmp/releases.tsv"
 existing="$(awk -F '\t' -v t="$tag" '$1==t {print $2}' "$tmp/releases.tsv")"
@@ -61,6 +62,7 @@ for name in "ambient-sounds-$version.apk" SHA256SUMS release.json; do
 done
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,tagName --jq '.isDraft and (.isPrerelease|not) and (.tagName=="'"$tag"'")')" == true ]]
+[[ "$(release/plan.sh plan-only "$plan")" == true ]]
 release/verify-main.sh
 gh release edit "$tag" --repo "$REPO" --draft=false
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]

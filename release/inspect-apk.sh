@@ -7,6 +7,7 @@ badging="$("$tools/aapt" dump badging "$apk")"
 version="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<<"$badging")"
 code="$(sed -n "s/^package: .*versionCode='\([^']*\)'.*/\1/p" <<<"$badging")"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[1-9][0-9]{0,9}$ ]]
+(( code <= 2100000000 ))
 if [[ "$mode" == prior ]]; then
   [[ "$version" == "${3:?expected prior version}" && "$code" == "${4:?expected prior code}" ]]
 else
