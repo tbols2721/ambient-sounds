@@ -170,7 +170,8 @@ jobs:
           api-level: 35
           target: default
           arch: x86_64
-          profile: pixel_6
+          # Match the already-verified headless API 35 CI configuration.
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -no-audio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --signal=TERM --kill-after=15s 12m release/signed-smoke.sh
   publish:
