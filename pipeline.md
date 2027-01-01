@@ -7,4 +7,4 @@ The exact proposed source is checked by a read-only-token workflow on feature an
 - Checksum-pinned Gitleaks scans repository tree and history, explicit built-in rules and empty ignore list, inline allow markers ignored, source permission/export allowlist, deterministic original audio and bounded DSP tests, compiled APK permission/package inspection, Android lint.
 - Real disposable hosted API35 emulator tests from user launcher.
 - Protect main from force pushes and deletions and require review/green checks where plan/API permits. No self-certification of unavailable hosted checks. Repo stays private.
-- Separate versioned signed-release process only after key and release authorization. No release-by-PR or debug artifact presented as release.
+- Separate exact-main versioned signed-release process after key and release authorization; source CI runs synthetic release signer tests without secrets. Sign job has read-only repository access; independent signed emulator acceptance before publication. No release-by-PR or debug artifact presented as release. See docs/releases.md.

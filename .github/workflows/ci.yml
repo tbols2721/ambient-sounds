@@ -25,6 +25,8 @@ jobs:
         run: |
           ./tests/verify-source.sh
           ./tests/test-dsp.sh
+          python3 tests/test-release-bundle.py
+          tests/test-release-plan.sh
       - name: Verify Gradle wrapper and scan secrets
         run: |
           echo '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
@@ -43,7 +45,7 @@ jobs:
       - name: Build and lint
         run: |
           test -s gradle/verification-metadata.xml
-          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:lintDebug
+          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:lintDebug :app:assembleRelease
       - name: Report lint findings on failure
         if: failure()
         run: |
@@ -55,6 +57,8 @@ jobs:
           path: gradle/verification-metadata.xml
           if-no-files-found: error
           retention-days: 7
+      - name: Synthetic release signing acceptance (no release secrets)
+        run: tests/test-release-signature.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Inspect built APK and generate checksum
         run: |
           ./tests/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk

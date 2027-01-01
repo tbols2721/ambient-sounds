@@ -23,10 +23,38 @@ def wait_text(text,seconds=35):
             last=str(ex)[:240]
         time.sleep(.4)
     raise AssertionError("Missing UI element: "+text+"; labels="+str(seen[:20])+"; dump="+last)
-def tap(text):
-    node=wait_text(text)
+def tap_node(node):
     x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+def tap(text):
+    tap_node(wait_text(text))
+def swipe_scroll(down):
+    tree=xml()
+    scroll=next(n for n in tree.iter("node") if n.get("class")=="android.widget.ScrollView")
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",scroll.get("bounds","")))
+    x=(x1+x2)//2
+    low=y1+(y2-y1)*3//4;high=y1+(y2-y1)//4
+    start,end=(low,high) if down else (high,low)
+    adb("shell","input","swipe",str(x),str(start),str(x),str(end),"350")
+    time.sleep(.4)
+def choose_timer():
+    for _ in range(4):
+        spinner=next((n for n in xml().iter("node") if n.get("class")=="android.widget.Spinner" and n.get("content-desc")=="Sleep timer"),None)
+        if spinner is not None:
+            tap_node(spinner);tap("15 minutes")
+            for _ in range(4):
+                if any((n.get("text") or "").casefold()=="stop" for n in xml().iter("node")):break
+                swipe_scroll(False)
+            break
+        swipe_scroll(True)
+    else:raise AssertionError("Sleep timer spinner not visible")
+    wait_text("Stop")
+    end=time.monotonic()+25
+    while time.monotonic()<end:
+        labels=[n.get("text","") for n in xml().iter("node")]
+        if any(re.fullmatch(r"Stops in (?:14:[0-5]\d|15:00)",label) for label in labels):return
+        time.sleep(.5)
+    raise AssertionError("Active 15-minute timer countdown not visible")
 def fg():
     text=adb("shell","dumpsys","activity","services",P)
     return "isForeground=true" in text or "foregroundId=1001" in text
@@ -39,16 +67,28 @@ def wait_fg(expected,seconds=20):
 def launch():
     adb("shell","am","start","-W","-n",P+"/.MainActivity")
 if __name__=="__main__":
-    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);a=q.parse_args()
+    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);q.add_argument("--previous-apk");a=q.parse_args()
     SERIAL=a.serial
     if not re.fullmatch(r"emulator-\d+",SERIAL):raise SystemExit("Only an isolated emulator serial is permitted")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":raise SystemExit("Not an emulator")
+    adb("shell","input","keyevent","KEYCODE_WAKEUP")
+    adb("shell","wm","dismiss-keyguard")
+    if a.previous_apk:
+        adb("install",a.previous_apk)
+        launch();wait_text("Play")
+        tap("Train interior")
+        assert wait_text("Train interior").get("checked")=="true"
+        adb("shell","am","force-stop",P)
+        wait_fg(False)
     adb("install","-r",a.apk)
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard")
     launch();wait_text("Play")
+    if a.previous_apk:
+        assert wait_text("Train interior").get("checked")=="true","Previous signed app settings lost on upgrade"
     tap("Train interior")
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
+    choose_timer()
     assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
     adb("shell","input","keyevent","KEYCODE_HOME")
     time.sleep(3);wait_fg(True)
@@ -56,6 +96,7 @@ if __name__=="__main__":
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard");launch();wait_text("Stop")
     tap("Stop");wait_text("Play");wait_fg(False)
+    assert not any((n.get("text") or "").startswith("Stops in ") for n in xml().iter("node")),"Stop did not clear timer"
     adb("shell","am","force-stop",P);time.sleep(1);wait_fg(False)
     launch();wait_text("Play")
     train=wait_text("Train interior");assert train.get("checked")=="true","Sound setting not retained"
