@@ -18,7 +18,7 @@ def wait_text(text,seconds=35):
             nodes=list(xml().iter("node"))
             seen=[n.get("text") or n.get("content-desc") for n in nodes if n.get("text") or n.get("content-desc")]
             for node in nodes:
-                if node.get("text")==text or node.get("content-desc")==text:return node
+                if any((node.get(k) or "").casefold()==text.casefold() for k in ("text","content-desc")):return node
         except (RuntimeError, ET.ParseError, subprocess.SubprocessError) as ex:
             last=str(ex)[:240]
         time.sleep(.4)
