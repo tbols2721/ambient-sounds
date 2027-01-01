@@ -15,7 +15,7 @@ public final class PlaybackService extends Service {
     static final String CHANNEL="ambient-playback";
     static final int NOTIFICATION=1001;
     static volatile boolean active;
-    enum State { IDLE, STARTING, PLAYING, FOCUS_PAUSED, STOPPING, ERROR }
+    enum State { IDLE, STARTING, PLAYING, SWITCH_FAILED, FOCUS_PAUSED, STOPPING, ERROR }
     interface Listener { void changed(State state, long remainingMs); }
     final class LocalBinder extends Binder {
         PlaybackService service(){return PlaybackService.this;}
@@ -105,7 +105,8 @@ public final class PlaybackService extends Service {
     void refreshSettings(boolean resetTimer){
         if(!want)return;
         if(resetTimer)policy.setTimer(SystemClock.elapsedRealtime(),prefs.minutes());
-        if(engine!=null)engine.configure(currentConfig());
+        if(engine!=null&&engine.configure(currentConfig())&&focusGranted
+                &&(state==State.PLAYING||state==State.SWITCH_FAILED||state==State.STARTING))state=State.STARTING;
         publish();
     }
     private void resumeIfReady(){
@@ -113,8 +114,19 @@ public final class PlaybackService extends Service {
         if(policy.expired(SystemClock.elapsedRealtime())){requestStop(false);return;}
         try{
             if(!wake.isHeld())wake.acquire();
-            AudioEngine next=new AudioEngine(currentConfig(),new AudioEngine.Completion(){
-                public void started(AudioEngine opened){main.post(()->{if(engine==opened&&want&&state==State.STARTING){state=State.PLAYING;publish();}});}
+            AudioEngine next=new AudioEngine(this,currentConfig(),new AudioEngine.Completion(){
+                public void started(AudioEngine opened,long selection){main.post(()->{
+                    if(engine==opened&&want&&focusGranted&&state==State.STARTING&&opened.isCurrentSelection(selection)){
+                        state=State.PLAYING;publish();
+                    }
+                });}
+                public void switchFailed(AudioEngine opened,Ambience.Sound stillPlaying,long selection){main.post(()->{
+                    if(engine==opened&&want&&focusGranted&&state==State.STARTING&&opened.isCurrentSelection(selection)){
+                        // Keep the actual previous audio; make the selection and UI truthful.
+                        prefs.setSound(stillPlaying);opened.configure(currentConfig());
+                        state=State.SWITCH_FAILED;publish();
+                    }
+                });}
                 public void finished(AudioEngine ended,boolean error){main.post(()->engineEnded(ended,error));}
             });
             engine=next;
@@ -185,20 +197,20 @@ public final class PlaybackService extends Service {
     }
     private Notification notification(){
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle(prefs.sound().label).setContentText(state==State.FOCUS_PAUSED?"Paused by another app":state==State.STARTING?"Starting sound":"Ambient Sounds")
+                .setContentTitle(prefs.sound().label).setContentText(state==State.FOCUS_PAUSED?"Paused by another app":state==State.STARTING?"Starting sound":state==State.SWITCH_FAILED?"Sound unavailable. Previous sound playing.":"Ambient Sounds")
                 .setOnlyAlertOnce(true).setOngoing(want).setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(activity()).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"Stop",stopIntent()).build())
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0)).build();
     }
     private void publish(){
         if(session!=null){
-            int mediaState=state==State.PLAYING?PlaybackState.STATE_PLAYING:
+            int mediaState=(state==State.PLAYING||state==State.SWITCH_FAILED)?PlaybackState.STATE_PLAYING:
                     state==State.FOCUS_PAUSED?PlaybackState.STATE_PAUSED:state==State.STARTING?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_STOPPED;
             session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,prefs.sound().label)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST,"Ambient Sounds").build());
             session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_STOP|
                     (state==State.FOCUS_PAUSED?PlaybackState.ACTION_PLAY:0))
-                    .setState(mediaState,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==State.PLAYING?1f:0f).build());
+                    .setState(mediaState,PlaybackState.PLAYBACK_POSITION_UNKNOWN,(state==State.PLAYING||state==State.SWITCH_FAILED)?1f:0f).build());
         }
         // Update the existing media-playback foreground notification with its same ID.
         if(foreground)startForeground(NOTIFICATION,notification());

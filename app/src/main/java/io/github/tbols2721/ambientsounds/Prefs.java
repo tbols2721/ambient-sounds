@@ -7,6 +7,15 @@ final class Prefs {
     final SharedPreferences store;
     Prefs(Context c) { store = c.getSharedPreferences("ambient-preferences", Context.MODE_PRIVATE); }
     Ambience.Sound sound() { return Ambience.Sound.parse(store.getString("sound", "AIRCRAFT")); }
+    Ambience.Sound favorite(){try{return SoundLibrary.byId(store.getString("favorite_sound",null));}catch(ClassCastException invalid){return null;}}
+    boolean setFavorite(Ambience.Sound sound){
+        SharedPreferences.Editor edit=store.edit();
+        if(sound==null)edit.remove("favorite_sound");
+        else if(SoundLibrary.find(sound)!=null)edit.putString("favorite_sound",sound.name());
+        else return false;
+        // Explicit pin action: acknowledge only after the small local preference commits.
+        return edit.commit();
+    }
     int volume() { return Math.max(0, Math.min(100, store.getInt("volume",25))); }
     int bass() { return Math.max(0, Math.min(40, store.getInt("bass",15))); }
     int minutes() {

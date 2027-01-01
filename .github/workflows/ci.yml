@@ -25,6 +25,8 @@ jobs:
         run: |
           ./tests/verify-source.sh
           ./tests/test-dsp.sh
+          python3 tests/test-ui-palette.py
+          ./tests/test-library.sh
           python3 tests/test-release-bundle.py
           tests/test-release-plan.sh
       - name: Verify Gradle wrapper and scan secrets
@@ -62,6 +64,7 @@ jobs:
       - name: Inspect built APK and generate checksum
         run: |
           ./tests/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk
+          python3 tests/verify-recordings.py app/build/outputs/apk/debug/app-debug.apk
           sha256sum app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -88,7 +91,7 @@ jobs:
       - name: Build exact checked source
         run: |
           test -s gradle/verification-metadata.xml
-          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug
+          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # existing verified project pin
         with:
           api-level: 35
@@ -96,4 +99,41 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader -no-snapshot -no-audio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --signal=TERM --kill-after=15s 5m python3 tests/smoke-android.py --serial emulator-5554 --apk app/build/outputs/apk/debug/app-debug.apk
+          script: |
+            tests/run-recording-instrumentation.sh emulator-5554
+            timeout --signal=TERM --kill-after=15s 12m python3 tests/smoke-android.py --serial emulator-5554 --apk app/build/outputs/apk/debug/app-debug.apk --screenshots build/ui-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ambient-ui-evidence
+          path: build/ui-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  min-sdk-recording:
+    name: Android API 26 recording decode and playback
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    needs: source-and-build
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned SDK components
+        run: ./tests/install-sdk-ci.sh
+      - name: Enable KVM on disposable hosted runner
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Build exact checked source
+        run: |
+          test -s gradle/verification-metadata.xml
+          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 26
+          target: default
+          arch: x86
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -no-audio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: tests/run-recording-instrumentation.sh emulator-5554

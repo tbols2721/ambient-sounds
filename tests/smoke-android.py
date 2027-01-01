@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """ADB black-box smoke for an isolated, freshly provisioned Android emulator only."""
-import argparse, re, subprocess, time, xml.etree.ElementTree as ET
+import argparse, pathlib, re, struct, subprocess, time, xml.etree.ElementTree as ET
 UI_PATH = "/data/local/tmp/ambient-smoke-ui.xml"
 P = "io.github.tbols2721.ambientsounds"
 def adb(*args, check=True):
     return subprocess.run(["adb","-s",SERIAL,*args], check=check, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20).stdout
+def screenshot(name):
+    if not CAPTURE:return
+    CAPTURE.mkdir(parents=True,exist_ok=True)
+    image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    (CAPTURE/(name+".png")).write_bytes(image)
 def xml():
     adb("shell","rm","-f",UI_PATH)
     result=adb("shell","uiautomator","dump",UI_PATH)
     if "dumped to:" not in result: raise RuntimeError("UI dump not ready: "+result.strip()[:180])
     return ET.fromstring(adb("shell","cat",UI_PATH))
-def wait_text(text,seconds=35):
+def wait_text(text,seconds=35,widget=None):
     end=time.monotonic()+seconds
     last="no valid UI tree"; seen=[]
     while time.monotonic()<end:
@@ -18,7 +24,11 @@ def wait_text(text,seconds=35):
             nodes=list(xml().iter("node"))
             seen=[n.get("text") or n.get("content-desc") for n in nodes if n.get("text") or n.get("content-desc")]
             for node in nodes:
+                if widget is not None and node.get("class")!=widget:continue
                 if any((node.get(k) or "").casefold()==text.casefold() for k in ("text","content-desc")):return node
+                # Catalog RadioButton adds a second descriptive source line;
+                # match its exact first display line only, never a substring.
+                if widget=="android.widget.RadioButton" and (node.get("text") or "").split("\n",1)[0].casefold()==text.casefold():return node
         except (RuntimeError, ET.ParseError, subprocess.SubprocessError) as ex:
             last=str(ex)[:240]
         time.sleep(.4)
@@ -28,6 +38,87 @@ def tap_node(node):
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 def tap(text):
     tap_node(wait_text(text))
+def sound(text):return wait_text(text,widget="android.widget.RadioButton")
+def category_for(text):
+    if text in ("Aircraft cabin","737 cabin","A320 cabin"):return "Aircraft"
+    if text in ("Train interior","Deep rail","Smooth rail"):return "Train"
+    if text in ("White noise","Pink noise","Brown noise"):return "Noise"
+    raise AssertionError("Unexpected sound label: "+text)
+def open_library(category):
+    node=wait_text(category,widget="android.widget.Button");check_hit(node);tap_node(node)
+    wait_text(category+" sounds")
+def assert_selected_sound(text):
+    wait_text(text,widget="android.widget.TextView")
+    open_library(category_for(text))
+    assert sound(text).get("checked")=="true","Sound selection did not become checked"
+    tap("Close")
+def select_sound(text):
+    open_library(category_for(text))
+    node=sound(text);check_hit(node)
+    detail={"737 cabin":"Recorded · 3m 30s loop","A320 cabin":"Recorded · 4m loop"}.get(text,"Generated · continuous")
+    assert node.get("content-desc")==text+", "+detail,"Catalog provenance not exposed in native accessible selection"
+    tap_node(node)
+    assert_selected_sound(text)
+def select_prior_sound(text):
+    # v0.1.0 used the direct radio list. Keep the actual legacy entry point
+    # for signed upgrade verification; future library versions use the modal.
+    try:
+        node=wait_text(text,seconds=5,widget="android.widget.RadioButton")
+        tap_node(node);assert sound(text).get("checked")=="true"
+    except AssertionError:
+        select_sound("Deep rail" if text=="Train interior" else text)
+def screen_size():
+    image=subprocess.run(["adb","-s",SERIAL,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=20).stdout
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    return struct.unpack(">II",image[16:24])
+def rotate(landscape):
+    adb("shell","settings","put","system","accelerometer_rotation","0")
+    adb("shell","settings","put","system","user_rotation","1" if landscape else "0")
+    for _ in range(20):
+        w,h=screen_size()
+        if (w>h)==landscape:return
+        time.sleep(.5)
+    raise AssertionError("Emulator orientation did not change")
+def hit_bounds(node):
+    density=adb("shell","wm","density")
+    values=re.findall(r"(?:Physical|Override) density: (\d+)",density)
+    scale=int(values[-1])/160
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+    return (x2-x1)/scale,(y2-y1)/scale
+def check_hit(node):
+    w,h=hit_bounds(node)
+    assert w>=47 and h>=47,f"Visible hit target smaller than 48dp: {w:.1f}×{h:.1f}dp {node.get('content-desc') or node.get('text')}"
+def ensure_control(label,widget):
+    for _ in range(4):
+        try:
+            node=wait_text(label,seconds=3,widget=widget)
+            # The app uses edge-to-edge; a complete accessibility node can
+            # still sit behind the system navigation bar. Scroll into the
+            # inner viewport before tapping rather than sending Home.
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+            _,height=screen_size()
+            if min(hit_bounds(node))>=47 and y2<=height*0.9:return node
+        except AssertionError:pass
+        swipe_scroll(True)
+    raise AssertionError("Full 48dp control not reachable: "+label)
+def move_level(label,pattern):
+    bar=ensure_control(label,"android.widget.SeekBar")
+    check_hit(bar)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",bar.get("bounds","")))
+    # Native SeekBar input near the 70% mark. Derive from actual UI bounds.
+    adb("shell","input","tap",str(x1+(x2-x1)*7//10),str((y1+y2)//2))
+    for _ in range(5):
+        values=[n.get("text","") for n in xml().iter("node")]
+        matches=[v for v in values if re.fullmatch(pattern,v)]
+        if matches:return matches[0]
+        time.sleep(.4)
+    raise AssertionError("Level change not reflected in UI: "+label)
+def scroll_top():
+    for _ in range(4):
+        if any(n.get("text")=="Ambient Sounds" and n.get("class")=="android.widget.TextView" for n in xml().iter("node")):return
+        swipe_scroll(False)
+    raise AssertionError("Transport button unreachable")
+
 def swipe_scroll(down):
     tree=xml()
     scroll=next(n for n in tree.iter("node") if n.get("class")=="android.widget.ScrollView")
@@ -38,16 +129,9 @@ def swipe_scroll(down):
     adb("shell","input","swipe",str(x),str(start),str(x),str(end),"350")
     time.sleep(.4)
 def choose_timer():
-    for _ in range(4):
-        spinner=next((n for n in xml().iter("node") if n.get("class")=="android.widget.Spinner" and n.get("content-desc")=="Sleep timer"),None)
-        if spinner is not None:
-            tap_node(spinner);tap("15 minutes")
-            for _ in range(4):
-                if any((n.get("text") or "").casefold()=="stop" for n in xml().iter("node")):break
-                swipe_scroll(False)
-            break
-        swipe_scroll(True)
-    else:raise AssertionError("Sleep timer spinner not visible")
+    spinner=ensure_control("Sleep timer","android.widget.Spinner")
+    check_hit(spinner);tap_node(spinner);tap("15 minutes")
+    scroll_top()
     wait_text("Stop")
     end=time.monotonic()+25
     while time.monotonic()<end:
@@ -65,9 +149,12 @@ def wait_fg(expected,seconds=20):
         time.sleep(.25)
     raise AssertionError("Foreground playback mismatch")
 def launch():
-    adb("shell","am","start","-W","-n",P+"/.MainActivity")
+    result=adb("shell","am","start","-W","-n",P+"/.MainActivity")
+    m=re.search(r"TotalTime:\s*(\d+)",result)
+    if m:print("Emulator activity launch TotalTime ms:",m.group(1))
 if __name__=="__main__":
-    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);q.add_argument("--previous-apk");a=q.parse_args()
+    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);q.add_argument("--previous-apk");q.add_argument("--screenshots",type=pathlib.Path);a=q.parse_args()
+    CAPTURE=a.screenshots
     SERIAL=a.serial
     if not re.fullmatch(r"emulator-\d+",SERIAL):raise SystemExit("Only an isolated emulator serial is permitted")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":raise SystemExit("Not an emulator")
@@ -76,31 +163,103 @@ if __name__=="__main__":
     if a.previous_apk:
         adb("install",a.previous_apk)
         launch();wait_text("Play")
-        tap("Train interior")
-        assert wait_text("Train interior").get("checked")=="true"
+        select_prior_sound("Train interior")
+        prior_volume=move_level("Volume",r"(?:Volume · )?[5-8]\d%").split(" · ")[-1]
+        prior_bass=move_level("Bass",r"(?:Bass · )?\+[2-3]\.\d dB").split(" · ")[-1]
         adb("shell","am","force-stop",P)
         wait_fg(False)
     adb("install","-r",a.apk)
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard")
     launch();wait_text("Play")
+    screenshot("01-ready")
     if a.previous_apk:
-        assert wait_text("Train interior").get("checked")=="true","Previous signed app settings lost on upgrade"
-    tap("Train interior")
+        assert_selected_sound("Deep rail")
+        ensure_control("Volume","android.widget.SeekBar")
+        assert any(n.get("text")==prior_volume for n in xml().iter("node")),"Previous signed app volume lost on upgrade"
+        ensure_control("Bass","android.widget.SeekBar")
+        assert any(n.get("text")==prior_bass for n in xml().iter("node")),"Previous signed app bass lost on upgrade"
+        scroll_top()
+    check_hit(wait_text("Play",widget="android.widget.Button"))
+    open_library("Train");check_hit(sound("Deep rail"));screenshot("02-library");tap("Close")
+    for name in ("737 cabin","A320 cabin","White noise","Pink noise","Brown noise","Smooth rail","Deep rail"):
+        select_sound(name)
+    pin=wait_text("Pin current sound as favorite",widget="android.widget.Button");check_hit(pin);tap_node(pin)
+    wait_text("Select favorite: Deep rail",widget="android.widget.Button")
+    screenshot("03-favorite")
+    select_sound("737 cabin");tap("Replace favorite with current sound")
+    wait_text("Select favorite: 737 cabin")
+    select_sound("Deep rail");tap("Replace favorite with current sound")
+    wait_text("Select favorite: Deep rail")
+    select_sound("737 cabin")
+    tap("Select favorite: Deep rail");assert_selected_sound("Deep rail")
+    assert not fg(),"Selecting a favorite must not start playback"
+    tap("Remove current favorite")
+    assert not any(n.get("content-desc","").startswith("Select favorite:") for n in xml().iter("node")),"Removed favorite still pinned"
+    tap("Pin current sound as favorite");wait_text("Select favorite: Deep rail")
+    volume=move_level("Volume",r"(?:[5-8]\d)%")
+    bass=move_level("Bass",r"\+[2-3]\.\d dB")
+    screenshot("04-levels")
+    scroll_top()
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
+    screenshot("05-playing")
     choose_timer()
-    assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
+    screenshot("06-timer")
+    assert "Deep rail" in adb("shell","dumpsys","media_session"),"Media session title not published"
+    # Actual active switches into both approved long recorded cabins and
+    # back to continuous rail; PLAYING requires exact selection-ready callback.
+    for choice in ("737 cabin","A320 cabin","Deep rail"):
+        select_sound(choice);wait_text("Playing",seconds=90);wait_fg(True)
+        assert choice in adb("shell","dumpsys","media_session"),"Media session title not updated after prepared switch"
+    screenshot("06b-switch-playback")
+    rotate(True);wait_text("Stop");wait_fg(True);screenshot("07-landscape")
+    rotate(False);wait_text("Stop");wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_HOME")
     time.sleep(3);wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_SLEEP");time.sleep(5);wait_fg(True)
     adb("shell","input","keyevent","KEYCODE_WAKEUP")
     adb("shell","wm","dismiss-keyguard");launch();wait_text("Stop")
     tap("Stop");wait_text("Play");wait_fg(False)
+    screenshot("08-stopped")
     assert not any((n.get("text") or "").startswith("Stops in ") for n in xml().iter("node")),"Stop did not clear timer"
     adb("shell","am","force-stop",P);time.sleep(1);wait_fg(False)
     launch();wait_text("Play")
-    train=wait_text("Train interior");assert train.get("checked")=="true","Sound setting not retained"
+    assert_selected_sound("Deep rail")
+    wait_text("Select favorite: Deep rail",widget="android.widget.Button")
+    ensure_control("Volume","android.widget.SeekBar")
+    assert any(n.get("text")==volume for n in xml().iter("node")),"Volume not retained"
+    ensure_control("Bass","android.widget.SeekBar")
+    assert any(n.get("text")==bass for n in xml().iter("node")),"Bass not retained"
+    scroll_top()
+    # Verify reflow at increased system font scale on this isolated emulator.
+    original_scale=adb("shell","settings","get","system","font_scale").strip()
+    try:
+        adb("shell","settings","put","system","font_scale","1.5");time.sleep(1);launch()
+        check_hit(wait_text("Play",widget="android.widget.Button"));screenshot("09-large-text")
+        aircraft=ensure_control("Aircraft","android.widget.Button");check_hit(aircraft);screenshot("09b-large-text-library")
+        assert hit_bounds(aircraft)[0]>=180,"Large-text library did not reflow to full-width rows"
+        assert not fg(),"Unexpected playback after font configuration change"
+    finally:
+        if original_scale=="null":adb("shell","settings","delete","system","font_scale")
+        else:adb("shell","settings","put","system","font_scale",original_scale)
+        time.sleep(1);launch();wait_text("Play")
     assert not fg(),"Unexpected restart"
+    adb("shell","cmd","uimode","night","no");time.sleep(.5);launch();wait_text("Play")
+    screenshot("10-system-light")
+    assert not fg(),"Unexpected playback after light system setting"
+    adb("shell","cmd","uimode","night","yes");time.sleep(.5);launch();wait_text("Play")
+    screenshot("11-system-dark")
+    assert not fg(),"Unexpected playback after dark system setting"
+    # Also exercise a 393dp phone-size viewport, using only this disposable emulator.
+    try:
+        adb("shell","wm","size","393x852");adb("shell","wm","density","160");time.sleep(1);launch()
+        check_hit(wait_text("Play",widget="android.widget.Button"))
+        wait_text("Select favorite: Deep rail")
+        assert screen_size()==(393,852),"393dp emulator viewport did not apply"
+        screenshot("12-wide-phone")
+        assert not fg(),"Unexpected playback after display-size change"
+    finally:
+        adb("shell","wm","size","reset");adb("shell","wm","density","reset");time.sleep(1);launch();wait_text("Play")
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
     adb("shell","am","force-stop",P);wait_fg(False)
     adb("shell","rm","-f",UI_PATH)
