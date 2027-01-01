@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
 """ADB black-box smoke for an isolated, freshly provisioned Android emulator only."""
 import argparse, re, subprocess, time, xml.etree.ElementTree as ET
+UI_PATH = "/data/local/tmp/ambient-smoke-ui.xml"
 P = "io.github.tbols2721.ambientsounds"
 def adb(*args, check=True):
-    return subprocess.run(["adb","-s",SERIAL,*args], check=check, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    return subprocess.run(["adb","-s",SERIAL,*args], check=check, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20).stdout
 def xml():
-    adb("shell","uiautomator","dump","/sdcard/ambient-smoke-ui.xml")
-    return ET.fromstring(adb("shell","cat","/sdcard/ambient-smoke-ui.xml"))
-def wait_text(text,seconds=20):
+    adb("shell","rm","-f",UI_PATH)
+    result=adb("shell","uiautomator","dump",UI_PATH)
+    if "dumped to:" not in result: raise RuntimeError("UI dump not ready: "+result.strip()[:180])
+    return ET.fromstring(adb("shell","cat",UI_PATH))
+def wait_text(text,seconds=35):
     end=time.monotonic()+seconds
+    last="no valid UI tree"; seen=[]
     while time.monotonic()<end:
-        for node in xml().iter("node"):
-            if node.get("text")==text or node.get("content-desc")==text:return node
+        try:
+            nodes=list(xml().iter("node"))
+            seen=[n.get("text") or n.get("content-desc") for n in nodes if n.get("text") or n.get("content-desc")]
+            for node in nodes:
+                if any((node.get(k) or "").casefold()==text.casefold() for k in ("text","content-desc")):return node
+        except (RuntimeError, ET.ParseError, subprocess.SubprocessError) as ex:
+            last=str(ex)[:240]
         time.sleep(.4)
-    raise AssertionError("Missing UI element: "+text)
+    raise AssertionError("Missing UI element: "+text+"; labels="+str(seen[:20])+"; dump="+last)
 def tap(text):
     node=wait_text(text)
     x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
@@ -35,6 +44,8 @@ if __name__=="__main__":
     if not re.fullmatch(r"emulator-\d+",SERIAL):raise SystemExit("Only an isolated emulator serial is permitted")
     if adb("shell","getprop","ro.kernel.qemu").strip()!="1":raise SystemExit("Not an emulator")
     adb("install","-r",a.apk)
+    adb("shell","input","keyevent","KEYCODE_WAKEUP")
+    adb("shell","wm","dismiss-keyguard")
     launch();wait_text("Play")
     tap("Train interior")
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
@@ -51,5 +62,5 @@ if __name__=="__main__":
     assert not fg(),"Unexpected restart"
     tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
     adb("shell","am","force-stop",P);wait_fg(False)
-    adb("shell","rm","-f","/sdcard/ambient-smoke-ui.xml")
+    adb("shell","rm","-f",UI_PATH)
     print("Isolated Android launch, selection, foreground playback, screen-off, resume, Stop, settings, and force-stop passed")

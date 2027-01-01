@@ -23,6 +23,11 @@ public final class AmbientTile extends TileService {
         }
         Intent i=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if(Build.VERSION.SDK_INT>=34) startActivityAndCollapse(PendingIntent.getActivity(this,3,i,PendingIntent.FLAG_IMMUTABLE));
-        else startActivityAndCollapse(i);
+        else openLegacy(i);
+    }
+    // Intent overload is required on API 26–33; API 34+ uses PendingIntent above.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    private void openLegacy(Intent intent){
+        if(Build.VERSION.SDK_INT<34)startActivityAndCollapse(intent);
     }
 }

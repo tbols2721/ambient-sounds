@@ -31,11 +31,12 @@ public final class PlaybackService extends Service {
     private State state=State.IDLE;
     private Listener listener;
     private boolean want,foreground,ducked,focusGranted;
-    private long deadline;
+    private final SessionPolicy policy=new SessionPolicy();
+    private SessionPolicy.FocusSession focusSession;
     private final Runnable timer=new Runnable(){
         @Override public void run(){
             if(!want)return;
-            if(deadline!=0&&SystemClock.elapsedRealtime()>=deadline){requestStop(true);return;}
+            if(policy.expired(SystemClock.elapsedRealtime())){requestStop(true);return;}
             if(listener!=null)listener.changed(state,remaining());
             main.postDelayed(this,1000);
         }
@@ -45,7 +46,6 @@ public final class PlaybackService extends Service {
             if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction()))requestStop(false);
         }
     };
-    private final AudioManager.OnAudioFocusChangeListener focusListener=this::onFocus;
     @Override public void onCreate(){
         super.onCreate();
         prefs=new Prefs(this);audio=getSystemService(AudioManager.class);
@@ -70,7 +70,7 @@ public final class PlaybackService extends Service {
     @Override public IBinder onBind(Intent intent){return binder;}
     void subscribe(Listener l){listener=l;if(l!=null)l.changed(state,remaining());}
     void unsubscribe(Listener l){if(listener==l)listener=null;}
-    long remaining(){return deadline==0?0:Math.max(0,deadline-SystemClock.elapsedRealtime());}
+    long remaining(){return policy.remaining(SystemClock.elapsedRealtime());}
     @Override public int onStartCommand(Intent i,int flags,int startId){
         String action=i==null?null:i.getAction();
         if(PLAY.equals(action))begin();
@@ -81,7 +81,8 @@ public final class PlaybackService extends Service {
     private void begin(){
         if(want||state==State.STOPPING)return;
         want=true; active=true; ducked=false;
-        int minutes=prefs.minutes();deadline=minutes==0?0:SystemClock.elapsedRealtime()+minutes*60_000L;
+        SessionPolicy.FocusSession token=policy.begin(prefs.duck(),SystemClock.elapsedRealtime(),prefs.minutes());
+        focusSession=token;
         try{
             // Start FGS first; Android 15 targets may only request focus while
             // foreground/top. No background cold start or boot receiver.
@@ -90,8 +91,8 @@ public final class PlaybackService extends Service {
             focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(AudioEngine.ATTRIBUTES)
                     .setAcceptsDelayedFocusGain(false)
-                    .setWillPauseWhenDucked(!prefs.duck())
-                    .setOnAudioFocusChangeListener(focusListener,main).build();
+                    .setWillPauseWhenDucked(!token.duckAllowed)
+                    .setOnAudioFocusChangeListener(change->onFocus(token,change),main).build();
             focusGranted=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             if(!focusGranted){fail();return;}
             resumeIfReady();
@@ -103,13 +104,13 @@ public final class PlaybackService extends Service {
     }
     void refreshSettings(boolean resetTimer){
         if(!want)return;
-        if(resetTimer){int m=prefs.minutes();deadline=m==0?0:SystemClock.elapsedRealtime()+m*60_000L;}
+        if(resetTimer)policy.setTimer(SystemClock.elapsedRealtime(),prefs.minutes());
         if(engine!=null)engine.configure(currentConfig());
         publish();
     }
     private void resumeIfReady(){
         if(!want||!focusGranted||engine!=null||state==State.STOPPING)return;
-        if(deadline!=0&&remaining()==0){requestStop(false);return;}
+        if(policy.expired(SystemClock.elapsedRealtime())){requestStop(false);return;}
         try{
             if(!wake.isHeld())wake.acquire();
             AudioEngine next=new AudioEngine(currentConfig(),new AudioEngine.Completion(){
@@ -120,7 +121,8 @@ public final class PlaybackService extends Service {
             state=State.STARTING;next.start();publish();
         }catch(RuntimeException ex){fail();}
     }
-    private void onFocus(int change){
+    private void onFocus(SessionPolicy.FocusSession token,int change){
+        if(!policy.isCurrent(token)||focusSession!=token)return;
         if(!want){if(state==State.STOPPING&&change<0&&engine!=null)engine.stopNow();return;}
         if(change==AudioManager.AUDIOFOCUS_GAIN){
             focusGranted=true;ducked=false;
@@ -129,7 +131,7 @@ public final class PlaybackService extends Service {
             return;
         }
         if(change==AudioManager.AUDIOFOCUS_LOSS){focusGranted=false;requestStop(false);return;}
-        if(change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK&&prefs.duck()){
+        if(change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK&&token.duckAllowed){
             ducked=true;if(engine!=null)engine.configure(currentConfig());publish();return;
         }
         // Any unknown or transient focus loss pauses output without reacquiring.
@@ -138,7 +140,7 @@ public final class PlaybackService extends Service {
         releaseWake();publish();
     }
     private void requestStop(boolean fade){
-        want=false;active=false;deadline=0;main.removeCallbacks(timer);
+        want=false;active=false;policy.clearTimer();main.removeCallbacks(timer);
         if(engine!=null){
             if(state==State.STOPPING){if(!fade)engine.stopNow();return;}
             state=State.STOPPING;
@@ -159,14 +161,14 @@ public final class PlaybackService extends Service {
         }else finishStop(State.IDLE);
     }
     private void fail(){
-        want=false;active=false;deadline=0;main.removeCallbacks(timer);
+        want=false;active=false;policy.clearTimer();main.removeCallbacks(timer);
         if(engine!=null){AudioEngine old=engine;engine=null;old.stopNow();}
         finishStop(State.ERROR);
     }
     private void releaseWake(){if(wake!=null&&wake.isHeld())wake.release();}
     private void finishStop(State next){
         want=false;active=false;focusGranted=false;ducked=false;state=next;
-        main.removeCallbacks(timer);deadline=0;
+        main.removeCallbacks(timer);policy.invalidate();focusSession=null;
         if(focus!=null){try{audio.abandonAudioFocusRequest(focus);}catch(RuntimeException ignored){} focus=null;}
         releaseWake();
         if(foreground){stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;}
@@ -198,11 +200,12 @@ public final class PlaybackService extends Service {
                     (state==State.FOCUS_PAUSED?PlaybackState.ACTION_PLAY:0))
                     .setState(mediaState,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==State.PLAYING?1f:0f).build());
         }
-        if(foreground)getSystemService(NotificationManager.class).notify(NOTIFICATION,notification());
+        // Update the existing media-playback foreground notification with its same ID.
+        if(foreground)startForeground(NOTIFICATION,notification());
         if(listener!=null)listener.changed(state,remaining());
     }
     @Override public void onDestroy(){
-        want=false;active=false;
+        want=false;active=false;policy.invalidate();focusSession=null;
         main.removeCallbacksAndMessages(null);
         if(engine!=null){engine.stopNow();engine=null;}
         releaseWake();
