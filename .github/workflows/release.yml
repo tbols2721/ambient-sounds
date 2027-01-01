@@ -104,10 +104,11 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE"
           release/verify-main.sh
-          [[ "$(release/plan.sh plan-only)" == true ]]
+          [[ "$(release/plan.sh plan-only unsigned-artifact/plan.json)" == true ]]
           python3 release/bundle.py verify unsigned unsigned-artifact
           release/inspect-apk.sh unsigned-artifact/unsigned.apk unsigned
           mkdir signed-out
+          cp unsigned-artifact/plan.json signed-out/plan.json
           if [ -f unsigned-artifact/previous.apk ]; then cp unsigned-artifact/previous.apk signed-out/previous.apk; fi
       - name: Sign with dedicated app key and verify certificate
         env:
@@ -188,4 +189,4 @@ jobs:
           release/verify-main.sh
           python3 release/bundle.py verify signed signed-artifact
           release/inspect-apk.sh signed-artifact/signed.apk signed
-          release/publish.sh signed-artifact/signed.apk
+          release/publish.sh signed-artifact/signed.apk signed-artifact/plan.json
