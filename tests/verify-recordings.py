@@ -13,7 +13,17 @@ assert {p.name for p in assets.iterdir()} == {name + ".flac" for name, *_ in ent
 for name, duration, size, digest, _ in entries:
     p = assets / (name + ".flac")
     assert p.is_file() and not p.is_symlink() and p.stat().st_size == int(size)
-    with p.open("rb") as f: assert hashlib.file_digest(f, "sha256").hexdigest() == digest
+    with p.open("rb") as f:
+        assert hashlib.file_digest(f, "sha256").hexdigest() == digest
+        f.seek(0)
+        header = f.read(26)
+    # Exact STREAMINFO fields bound the native extractor's already-decoded packet buffer.
+    assert header[:4] == b"fLaC" and header[4:8] == bytes.fromhex("00000022")
+    assert int.from_bytes(header[8:10], "big") == int.from_bytes(header[10:12], "big") == 4608
+    descriptor = int.from_bytes(header[18:26], "big")
+    assert descriptor >> 44 == 48000 and ((descriptor >> 41) & 7) + 1 == 2
+    assert ((descriptor >> 36) & 31) + 1 == 16
+    assert descriptor & ((1 << 36) - 1) == int(duration) * 48000
     assert int(duration) >= 180
 print("Exact recorded asset allowlist/length/SHA-256 passed")
 if len(sys.argv) == 2:

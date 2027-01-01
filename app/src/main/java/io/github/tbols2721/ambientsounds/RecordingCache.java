@@ -27,9 +27,14 @@ final class RecordingCache {
     private static final ReentrantLock LOCK = new ReentrantLock();
     private static final long PREPARE_NANOS = TimeUnit.SECONDS.toNanos(25);
     private static final long DEQUEUE_MICROS = 10_000;
+    // Both exact FLAC STREAMINFO blocks declare 4608 sample frames per decoded block.
+    static final int MAX_RAW_PACKET_BYTES = 4608 * 4;
+    private static final String BITS_PER_SAMPLE = "bits-per-sample";
     private final Context context;
     // One mapping per selected recording per audio session. Unselected files are not decoded or mapped.
     private final EnumMap<RecordingSpec, ByteBuffer> maps = new EnumMap<>(RecordingSpec.class);
+    private String lastOpenInfo = "none";
+    String lastOpenInfo() { return lastOpenInfo; } // bounded format metadata for disposable instrumentation
 
     RecordingCache(Context context) { this.context = context.getApplicationContext(); }
 
@@ -38,7 +43,10 @@ final class RecordingCache {
         long deadline = System.nanoTime() + PREPARE_NANOS;
         check(cancelled, deadline);
         ByteBuffer loaded = maps.get(spec);
-        if (loaded != null) return new PcmLoop(sound, loaded.asReadOnlyBuffer(), spec.pcmBytes);
+        if (loaded != null) {
+            lastOpenInfo = "verified session mapping";
+            return new PcmLoop(sound, loaded.asReadOnlyBuffer(), spec.pcmBytes);
+        }
         try {
             while (!LOCK.tryLock(50, TimeUnit.MILLISECONDS)) check(cancelled, deadline);
         } catch (InterruptedException e) {
@@ -54,6 +62,7 @@ final class RecordingCache {
             for (RecordingSpec item : RecordingSpec.values()) removePartial(dir.resolve(item.partialName()));
             Path file = dir.resolve(spec.cacheName()), partial = dir.resolve(spec.partialName());
             loaded = verifiedMapping(file, spec, cancelled, deadline);
+            String openInfo = "verified cache";
             if (loaded == null) {
                 if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
                     if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
@@ -62,7 +71,7 @@ final class RecordingCache {
                 }
                 verifyAsset(spec, cancelled, deadline);
                 try {
-                    decode(spec, partial, cancelled, deadline);
+                    openInfo = decode(spec, partial, cancelled, deadline);
                     check(cancelled, deadline);
                     Files.move(partial, file, StandardCopyOption.ATOMIC_MOVE);
                 } finally {
@@ -73,6 +82,7 @@ final class RecordingCache {
             }
             check(cancelled, deadline);
             maps.put(spec, loaded);
+            lastOpenInfo = openInfo;
             return new PcmLoop(sound, loaded.asReadOnlyBuffer(), spec.pcmBytes);
         } finally {
             LOCK.unlock();
@@ -138,14 +148,72 @@ final class RecordingCache {
         if (count != spec.assetBytes || !spec.assetHash.equals(hex(digest.digest())))
             throw new IOException("recording asset integrity mismatch");
     }
-    private static void validateOutput(MediaFormat format) throws IOException {
-        if (format.getInteger(MediaFormat.KEY_SAMPLE_RATE) != Ambience.SAMPLE_RATE
-                || format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) != 2
-                || (format.containsKey(MediaFormat.KEY_PCM_ENCODING)
-                    && format.getInteger(MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT))
-            throw new IOException("unsupported recording PCM format");
+    private static int readInt(MediaFormat format, String key) {
+        if (!format.containsKey(key)) return -1;
+        try { return format.getInteger(key); }
+        catch (RuntimeException e) { return -2; } // malformed, not the same as absent
     }
-    private void decode(RecordingSpec spec, Path partial, BooleanSupplier cancelled, long deadline) throws IOException {
+    private static String describe(MediaFormat format) {
+        String mime;
+        try { mime = format.getString(MediaFormat.KEY_MIME); }
+        catch (RuntimeException e) { mime = null; }
+        String kind = MediaFormat.MIMETYPE_AUDIO_RAW.equals(mime) ? "audio/raw"
+                : MediaFormat.MIMETYPE_AUDIO_FLAC.equals(mime) ? "audio/flac" : "unsupported";
+        return kind + " rate=" + readInt(format, MediaFormat.KEY_SAMPLE_RATE)
+                + " channels=" + readInt(format, MediaFormat.KEY_CHANNEL_COUNT)
+                + " pcm=" + readInt(format, MediaFormat.KEY_PCM_ENCODING)
+                + " bits=" + readInt(format, BITS_PER_SAMPLE);
+    }
+    private static boolean validDimensions(MediaFormat format) {
+        return readInt(format, MediaFormat.KEY_SAMPLE_RATE) == Ambience.SAMPLE_RATE
+                && readInt(format, MediaFormat.KEY_CHANNEL_COUNT) == 2;
+    }
+    private static void validateOutput(MediaFormat format) throws IOException {
+        if (!validDimensions(format)
+                || (format.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                    && readInt(format, MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT)
+                || (format.containsKey(BITS_PER_SAMPLE) && readInt(format, BITS_PER_SAMPLE) != 16))
+            throw new IOException("unsupported recording PCM format: " + describe(format));
+    }
+
+    // Android's native FLACExtractor may decode internally and report audio/raw, not audio/flac.
+    // This method is used only with the two pre-verified FLAC APK assets, never arbitrary raw files.
+    static boolean extractorProvidesPcm(MediaFormat format) throws IOException {
+        String mime;
+        try { mime = format.getString(MediaFormat.KEY_MIME); }
+        catch (RuntimeException e) { throw new IOException("unsupported recording input: " + describe(format), e); }
+        if (!validDimensions(format))
+            throw new IOException("unsupported recording input: " + describe(format));
+        if (MediaFormat.MIMETYPE_AUDIO_RAW.equals(mime)) {
+            validateOutput(format);
+            return true;
+        }
+        if (MediaFormat.MIMETYPE_AUDIO_FLAC.equals(mime)) return false;
+        throw new IOException("unsupported recording input: " + describe(format));
+    }
+
+    private static void decodeRawTrack(MediaExtractor extractor, VerifiedPcmWriter output,
+                                       BooleanSupplier cancelled, long deadline) throws IOException {
+        ByteBuffer buffer = ByteBuffer.allocateDirect(MAX_RAW_PACKET_BYTES);
+        long previousTime = -1;
+        while (true) {
+            check(cancelled, deadline);
+            buffer.clear();
+            int size = extractor.readSampleData(buffer, 0);
+            if (size == -1) break;
+            long time = extractor.getSampleTime();
+            if (size <= 0 || size > MAX_RAW_PACKET_BYTES || (size & 3) != 0
+                    || extractor.getSampleTrackIndex() != 0 || time < 0 || time <= previousTime)
+                throw new IOException("invalid already-decoded recording packet");
+            previousTime = time;
+            buffer.limit(size).position(0);
+            output.append(buffer);
+            if (!extractor.advance()) break;
+        }
+        output.verifyComplete();
+    }
+
+    private String decode(RecordingSpec spec, Path partial, BooleanSupplier cancelled, long deadline) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         boolean started = false;
@@ -156,19 +224,21 @@ final class RecordingCache {
             extractor.setDataSource(asset.getFileDescriptor(), asset.getStartOffset(), asset.getLength());
             if (extractor.getTrackCount() != 1) throw new IOException("invalid recording track count");
             MediaFormat format = extractor.getTrackFormat(0);
-            if (!MediaFormat.MIMETYPE_AUDIO_FLAC.equals(format.getString(MediaFormat.KEY_MIME))
-                    || format.getInteger(MediaFormat.KEY_SAMPLE_RATE) != Ambience.SAMPLE_RATE
-                    || format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) != 2)
-                throw new IOException("unsupported recording input");
+            boolean alreadyPcm = extractorProvidesPcm(format);
+            String routeInfo = describe(format);
             extractor.selectTrack(0);
+            VerifiedPcmWriter output = new VerifiedPcmWriter(file, spec.pcmBytes, spec.pcmHash,
+                    () -> check(cancelled, deadline));
+            if (alreadyPcm) {
+                decodeRawTrack(extractor, output, cancelled, deadline);
+                return "extractor PCM: " + routeInfo;
+            }
             format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
             codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_FLAC);
             codec.configure(format, null, null, 0);
             codec.start(); started = true;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long outputBytes = 0;
             boolean inputEnded = false, outputEnded = false, validated = false;
-            MessageDigest digest = sha();
             while (!outputEnded) {
                 check(cancelled, deadline);
                 if (!inputEnded) {
@@ -196,7 +266,7 @@ final class RecordingCache {
                     try {
                         if (!validated) { validateOutput(codec.getOutputFormat(index)); validated = true; }
                         if (info.size < 0 || info.offset < 0 || (info.size & 3) != 0
-                                || info.size > spec.pcmBytes - outputBytes)
+                                || info.size > output.remaining())
                             throw new IOException("recording decode exceeds expected PCM bounds");
                         if (info.size != 0) {
                             if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0)
@@ -206,21 +276,16 @@ final class RecordingCache {
                                 throw new IOException("recording output buffer unavailable");
                             ByteBuffer bytes = buffer.duplicate();
                             bytes.limit(info.offset + info.size).position(info.offset);
-                            digest.update(bytes.duplicate());
-                            while (bytes.hasRemaining()) {
-                                check(cancelled, deadline);
-                                if (file.write(bytes) <= 0) throw new IOException("recording cache write failed");
-                            }
-                            outputBytes += info.size;
+                            output.append(bytes);
                         }
                         outputEnded = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                     } finally { codec.releaseOutputBuffer(index, false); }
                 }
                 // INFO_TRY_AGAIN_LATER and buffer-array updates need no action; deadline is absolute.
             }
-            if (!inputEnded || !validated || outputBytes != spec.pcmBytes || file.size() != spec.pcmBytes
-                    || !spec.pcmHash.equals(hex(digest.digest())))
-                throw new IOException("recording decoded PCM integrity mismatch");
+            if (!inputEnded || !validated) throw new IOException("recording codec did not complete correctly");
+            output.verifyComplete();
+            return "codec PCM: " + routeInfo;
         } finally {
             try {
                 if (codec != null) {

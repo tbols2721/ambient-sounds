@@ -5,6 +5,8 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.media.AudioFormat;
+import android.media.MediaFormat;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -26,6 +28,7 @@ public final class RecordingInstrumentation extends Instrumentation {
         try {
             Context context = getTargetContext();
             check(context.getPackageName().equals("io.github.tbols2721.ambientsounds"), "exact disposable target");
+            verifyTrackPolicy();
             runTests(context);
             note("CURATED_AUDIO_INSTRUMENTATION_PASS");
             result.putString("stream", report.toString());
@@ -45,6 +48,31 @@ public final class RecordingInstrumentation extends Instrumentation {
         }
         Files.deleteIfExists(dir.resolve("test-sentinel"));
     }
+    private void verifyTrackPolicy() throws IOException {
+        MediaFormat raw=MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_RAW,48000,2);
+        raw.setInteger(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT);
+        raw.setInteger("bits-per-sample",16);
+        check(RecordingCache.extractorProvidesPcm(raw),"documented raw path");
+        MediaFormat flac=MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_FLAC,48000,2);
+        check(!RecordingCache.extractorProvidesPcm(flac),"compressed codec path retained");
+        MediaFormat[] invalid={
+                MediaFormat.createAudioFormat("audio/mpeg",48000,2),
+                MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_RAW,44100,2),
+                MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_RAW,48000,1),
+                MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_RAW,48000,2),
+                MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_RAW,48000,2),
+                MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_RAW,48000,2)
+        };
+        invalid[3].setInteger(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_FLOAT);
+        invalid[4].setInteger("bits-per-sample",24);
+        invalid[5].setString(MediaFormat.KEY_PCM_ENCODING,"not-an-integer");
+        for(MediaFormat candidate:invalid){
+            boolean rejected=false;
+            try{RecordingCache.extractorProvidesPcm(candidate);}catch(IOException e){rejected=true;}
+            check(rejected,"unexpected recording MIME or PCM metadata rejected");
+        }
+        note("Verified synthetic raw and compressed track policy, wrong MIME/rate/channel/encoding/bit depth/malformed rejected");
+    }
     private void runTests(Context context) throws Exception {
         Path dir = cachePath(context);
         clearFixture(dir);
@@ -55,7 +83,8 @@ public final class RecordingInstrumentation extends Instrumentation {
         try {
             long at = SystemClock.elapsedRealtime();
             PcmLoop first = cache.open(a.sound, () -> false);
-            note("737 cold decode and SHA validation ms=" + (SystemClock.elapsedRealtime() - at));
+            note("737 cold decode and SHA validation ms=" + (SystemClock.elapsedRealtime() - at)
+                    + " " + cache.lastOpenInfo());
             check(Files.size(dir.resolve(a.cacheName())) == a.pcmBytes, "actual 737 decoded byte count");
             check(!Files.exists(dir.resolve(b.cacheName())), "unselected A320 was not decoded");
             double[] frame = new double[2];
@@ -65,7 +94,8 @@ public final class RecordingInstrumentation extends Instrumentation {
             check(frame[0] == left && frame[1] == right, "actual full 737 PCM wrap");
             at = SystemClock.elapsedRealtime();
             PcmLoop second = cache.open(b.sound, () -> false);
-            note("A320 cold decode and SHA validation ms=" + (SystemClock.elapsedRealtime() - at));
+            note("A320 cold decode and SHA validation ms=" + (SystemClock.elapsedRealtime() - at)
+                    + " " + cache.lastOpenInfo());
             check(Files.size(dir.resolve(b.cacheName())) == b.pcmBytes, "actual A320 decoded byte count");
             second.frame(frame); left = frame[0]; right = frame[1];
             for (int i = 1; i < b.seconds * Ambience.SAMPLE_RATE; i++) second.frame(frame);
