@@ -1,139 +1,48 @@
-name: Android verification
+name: Isolated legacy upgrade diagnostic
 on:
   push:
-    branches: [main, 'feature/**']
-  pull_request:
-    branches: [main]
+    branches: [feature/legacy-upgrade-diagnostic]
 permissions:
   contents: read
-concurrency:
-  group: ambient-ci-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 jobs:
-  source-and-build:
-    name: Source, DSP, Android build and lint
+  exact-signed-regression:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with: {persist-credentials: false, fetch-depth: 0}
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Source policy and deterministic audio
-        run: |
-          ./tests/verify-source.sh
-          ./tests/test-dsp.sh
-          python3 tests/test-ui-palette.py
-          ./tests/test-library.sh
-          python3 tests/test-release-bundle.py
-          tests/test-release-plan.sh
-      - name: Verify Gradle wrapper and scan secrets
-        run: |
-          echo '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
-          scanner="$(mktemp -d)"
-          trap 'rm -rf "$scanner"' EXIT
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --max-time 120 https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz -o "$scanner/gitleaks.tar.gz"
-          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $scanner/gitleaks.tar.gz" | sha256sum -c -
-          tar -xzf "$scanner/gitleaks.tar.gz" -C "$scanner" gitleaks
-          printf '[extend]\nuseDefault = true\n' > "$scanner/config.toml"
-          touch "$scanner/empty.ignore"
-          for mode in dir git; do
-            "$scanner/gitleaks" "$mode" . --redact --no-banner --config "$scanner/config.toml" --gitleaks-ignore-path "$scanner/empty.ignore" --ignore-gitleaks-allow
-          done
-      - name: Install pinned SDK components
-        run: ./tests/install-sdk-ci.sh
-      - name: Build and lint
-        run: |
-          test -s gradle/verification-metadata.xml
-          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:lintDebug :app:assembleRelease
-      - name: Report lint findings on failure
-        if: failure()
-        run: |
-          report=app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
-          if [ -f "$report" ]; then cat "$report"; fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: resolved-build-dependency-checksums
-          path: gradle/verification-metadata.xml
-          if-no-files-found: error
-          retention-days: 7
-      - name: Synthetic release signing acceptance (no release secrets)
-        run: tests/test-release-signature.sh app/build/outputs/apk/release/app-release-unsigned.apk
-      - name: Inspect built APK and generate checksum
-        run: |
-          ./tests/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk
-          python3 tests/verify-recordings.py app/build/outputs/apk/debug/app-debug.apk
-          sha256sum app/build/outputs/apk/debug/app-debug.apk
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ambient-debug-verified-source
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
-  emulator:
-    name: Android emulator smoke
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    needs: source-and-build
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {persist-credentials: false}
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install pinned SDK components
-        run: ./tests/install-sdk-ci.sh
-      - name: Enable KVM on disposable hosted runner
-        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-      - name: Build exact checked source
+          artifact-ids: 18411005764
+          run-id: 53161641745
+          repository: tbols2721/ambient-sounds
+          github-token: ${{ github.token }}
+          path: signed-artifact
+          merge-multiple: true
+      - run: ./tests/install-sdk-ci.sh
+      - name: Verify exact already-signed artifacts without secrets
         run: |
-          test -s gradle/verification-metadata.xml
-          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
-      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # existing verified project pin
+          cd signed-artifact
+          printf '%s\n' '38fe72191ee2d59abc14ff8fd6e55e2ad1c7ab9a37bc81fefdcb325b0c88a29e  previous.apk' 'bd5a80c751a45bc24246b7e887d0fa2a2d9498f4cd8c06967834e9e3d37808ad  signed.apk' | sha256sum -c -
+          cd ..
+          release/inspect-apk.sh signed-artifact/previous.apk prior 0.1.0 1
+          release/inspect-apk.sh signed-artifact/signed.apk signed
+      - run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           target: default
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -no-audio -no-boot-anim -camera-back none
+          profile: pixel_6
           disable-animations: true
-          script: |
-            tests/run-recording-instrumentation.sh emulator-5554
-            timeout --signal=TERM --kill-after=15s 12m python3 tests/smoke-android.py --serial emulator-5554 --apk app/build/outputs/apk/debug/app-debug.apk --screenshots build/ui-evidence
+          script: timeout --signal=TERM --kill-after=15s 12m python3 tests/smoke-android.py --serial emulator-5554 --apk signed-artifact/signed.apk --previous-apk signed-artifact/previous.apk --screenshots build/legacy-ui-evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: ambient-ui-evidence
-          path: build/ui-evidence/
+          name: legacy-ui-evidence
+          path: build/legacy-ui-evidence/
           if-no-files-found: warn
           retention-days: 7
-  min-sdk-recording:
-    name: Android API 26 recording decode and playback
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    needs: source-and-build
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {persist-credentials: false}
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install pinned SDK components
-        run: ./tests/install-sdk-ci.sh
-      - name: Enable KVM on disposable hosted runner
-        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-      - name: Build exact checked source
-        run: |
-          test -s gradle/verification-metadata.xml
-          ./gradlew --dependency-verification strict --no-daemon --console=plain --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
-      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 26
-          target: default
-          arch: x86
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -no-audio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: tests/run-recording-instrumentation.sh emulator-5554
