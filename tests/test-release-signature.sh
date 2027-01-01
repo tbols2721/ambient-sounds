@@ -5,7 +5,7 @@ umask 077
 apk="$(realpath "${1:?unsigned APK}")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/test/release" "$tmp/test/tests" "$tmp/test/app"
+mkdir -p "$tmp/test/release" "$tmp/test/tests" "$tmp/test/app" "$tmp/test/tools" "$tmp/test/ios/AmbientSounds.xcodeproj"
 cp release/{inspect-apk,sign}.sh "$tmp/test/release/"
 cp tests/verify-apk.sh tests/verify-recordings.py "$tmp/test/tests/"
 recording_path=app/src/main/java/io/github/tbols2721/ambientsounds
@@ -13,6 +13,9 @@ mkdir -p "$tmp/test/$recording_path" "$tmp/test/app/src/main/assets"
 cp "$recording_path/RecordingSpec.java" "$tmp/test/$recording_path/"
 cp -r app/src/main/assets/audio "$tmp/test/app/src/main/assets/"
 cp app/build.gradle "$tmp/test/app/"
+cp tools/changelog.py "$tmp/test/tools/"
+cp app/src/main/assets/changelog.json "$tmp/test/app/src/main/assets/"
+cp ios/AmbientSounds.xcodeproj/project.pbxproj "$tmp/test/ios/AmbientSounds.xcodeproj/"
 cd "$tmp/test"
 export RUNNER_TEMP="$tmp"
 AMBIENT_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
