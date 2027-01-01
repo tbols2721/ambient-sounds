@@ -15,6 +15,7 @@ struct Cockpit: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @State private var category: SoundCategory?
     @State private var showingSources = false
+    @State private var showingChanges = false
     private let background = Color(red:0.071,green:0.075,blue:0.082)
     private let panel = Color(red:0.115,green:0.122,blue:0.133)
     private let accent = Color(red:1,green:0.42,blue:0.46)
@@ -46,7 +47,12 @@ struct Cockpit: View {
                     Toggle("Mix with other audio",isOn:$playback.mix).tint(accent).frame(minHeight:48).accessibilityIdentifier("mix")
                     Text("Applies on the next Play. If audio is interrupted or headphones disconnect, sound stops; tap Play to resume.").font(.footnote).foregroundStyle(.secondary)
                 }.padding(12).panel(panel)
-                Button("Sound sources & privacy") { showingSources = true }.foregroundStyle(accent).frame(minHeight:48)
+                VStack(alignment:.leading,spacing:6) {
+                    heading("About")
+                    Button("Sound sources & privacy") { showingSources = true }.foregroundStyle(accent).frame(minHeight:48)
+                    Button("What's new") { showingChanges = true }.foregroundStyle(accent).frame(minHeight:48)
+                        .accessibilityIdentifier("whatsNew")
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(12).panel(panel)
                 Text("Listen at a comfortable volume. External warnings may be harder to hear.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
             }.frame(maxWidth:740).padding(16).frame(maxWidth:.infinity)
         }.background(background.ignoresSafeArea()).foregroundStyle(.white)
@@ -62,6 +68,13 @@ struct Cockpit: View {
                     .disabled(playback.preparing)
                 }.scrollContentBackground(.hidden).background(background).navigationTitle("\(group.rawValue) sounds")
                     .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { category = nil }.tint(accent) } }
+            }.preferredColorScheme(.dark)
+        }
+        .sheet(isPresented:$showingChanges) {
+            NavigationStack {
+                ChangeNotesView().navigationTitle("What's new").toolbar {
+                    ToolbarItem(placement:.cancellationAction) { Button("Close") { showingChanges=false }.tint(accent) }
+                }
             }.preferredColorScheme(.dark)
         }
         .sheet(isPresented:$showingSources) {
@@ -113,3 +126,65 @@ struct Cockpit: View {
     private func heading(_ text:String) -> some View { Text(text.uppercased()).font(.caption.weight(.medium)).tracking(1).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader) }
 }
 private extension View { func panel(_ color:Color) -> some View { background(color,in:RoundedRectangle(cornerRadius:16)).overlay { RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(0.16)) } } }
+
+/// Bounded, bundled public notes only; no file import, personal data or network.
+struct ChangeCatalog: Decodable {
+    struct Release: Decodable, Identifiable {
+        let version: String
+        let date: String
+        let changes: [Change]
+        var id: String { version }
+    }
+    struct Change: Decodable {
+        let kind: String
+        let platforms: [String]
+        let text: String
+    }
+    let schema: Int
+    let releases: [Release]
+
+    static func load(bundle: Bundle = .main) throws -> [Release] {
+        guard let url=bundle.url(forResource:"changelog",withExtension:"json"),
+              let version=bundle.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let file=try FileHandle(forReadingFrom:url)
+        defer { try? file.close() }
+        guard let bytes=try file.read(upToCount:65537),bytes.count<=65536 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let catalog=try JSONDecoder().decode(ChangeCatalog.self,from:bytes)
+        guard catalog.schema==1,(1...100).contains(catalog.releases.count),
+              catalog.releases.first?.version==version,
+              Set(catalog.releases.map(\.version)).count==catalog.releases.count,
+              catalog.releases.allSatisfy({ (1...40).contains($0.changes.count) }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return catalog.releases.compactMap { release in
+            let changes=release.changes.filter { $0.platforms.contains("ios") }
+            return changes.isEmpty ? nil : Release(version:release.version,date:release.date,changes:changes)
+        }
+    }
+}
+
+private struct ChangeNotesView: View {
+    private let releases=(try? ChangeCatalog.load()) ?? []
+    var body: some View {
+        List {
+            Section {
+                Text("Changes in this iPhone source build. Works offline. No signed iPhone release is provided.")
+            }
+            if releases.isEmpty {
+                Text("The bundled changelog is unavailable or has no iPhone entries in this build.")
+            }
+            ForEach(releases) { release in
+                Section("\(release.version) · \(release.date)") {
+                    ForEach(Array(release.changes.enumerated()),id:\.offset) { _, change in
+                        Text("\(change.kind) · \(change.text)")
+                    }
+                }
+            }
+            Section { Text("Dates record changes, not publication times.").font(.footnote) }
+        }.navigationTitle("What's new")
+    }
+}

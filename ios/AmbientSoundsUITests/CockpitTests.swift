@@ -26,6 +26,23 @@ final class CockpitTests: XCTestCase {
         expectation(for:NSPredicate(format:"label == %@",text),evaluatedWith:label)
         waitForExpectations(timeout:timeout)
     }
+    func testWhatsNewAtAccessibilityTextSize() throws {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let changes=app.buttons["whatsNew"]
+        for _ in 0..<10 where !changes.isHittable { app.swipeUp() }
+        XCTAssertTrue(changes.isHittable)
+        XCTAssertGreaterThanOrEqual(changes.frame.height,48)
+        changes.tap()
+        let title=app.navigationBars["What's new"]
+        XCTAssertTrue(title.waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["Changes in this iPhone source build. Works offline. No signed iPhone release is provided."].exists)
+        title.buttons["Close"].tap()
+        for _ in 0..<10 where !app.buttons["transport"].isHittable { app.swipeDown() }
+        XCTAssertTrue(app.buttons["transport"].isHittable)
+        XCTAssertEqual(app.buttons["transport"].label,"Play")
+    }
     func testActualCatalogPlaybackAndRememberedSelection() throws {
         let transport=app.buttons["transport"]
         XCTAssertEqual(transport.label,"Play")

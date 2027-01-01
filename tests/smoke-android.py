@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ADB black-box smoke for an isolated, freshly provisioned Android emulator only."""
-import argparse, pathlib, re, struct, subprocess, time, xml.etree.ElementTree as ET
+import argparse, json, pathlib, re, struct, subprocess, time, xml.etree.ElementTree as ET
 UI_PATH = "/data/local/tmp/ambient-smoke-ui.xml"
 P = "io.github.tbols2721.ambientsounds"
 def adb(*args, check=True):
@@ -170,6 +170,29 @@ def swipe_scroll(down):
     start,end=(low,high) if down else (high,low)
     adb("shell","input","swipe",str(x),str(start),str(x),str(end),"350")
     time.sleep(.4)
+def check_changelog():
+    # Exhaust the bounded scroll to reach the actual About button; no playback.
+    scroll_top()
+    for _ in range(10):
+        try:
+            button=wait_text("What's new",seconds=2,widget="android.widget.Button")
+            # Require a complete target within the application's visible scroll.
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",button.get("bounds","")))
+            sc=next(n for n in xml().iter("node") if n.get("class")=="android.widget.ScrollView")
+            sx1,sy1,sx2,sy2=map(int,re.findall(r"\d+",sc.get("bounds","")))
+            if min(hit_bounds(button))>=47 and sy1<=y1 and y2<=sy2 and y2<=screen_size()[1]*0.9:
+                tap_node(button);break
+        except AssertionError:pass
+        swipe_scroll(True)
+    else:raise AssertionError("What's new control not reachable")
+    wait_text("Changes in this Android build. Works offline.")
+    row=json.loads((pathlib.Path(__file__).resolve().parents[1]/"app/src/main/assets/changelog.json").read_bytes())["releases"][0]
+    wait_text(row["version"]+" · "+row["date"])
+    screenshot("whats-new")
+    tap("Close")
+    assert not fg(),"Opening change notes start playback"
+    scroll_top()
+    wait_text("Play")
 def choose_timer():
     spinner=ensure_control("Sleep timer","android.widget.Spinner")
     check_hit(spinner);tap_node(spinner);tap("15 minutes")
@@ -224,6 +247,7 @@ if __name__=="__main__":
         assert any(n.get("text")==prior_bass for n in xml().iter("node")),"Previous signed app bass lost on upgrade"
         scroll_top()
     check_hit(wait_text("Play",widget="android.widget.Button"))
+    check_changelog()
     open_library("Train");check_hit(sound("Deep rail"));screenshot("02-library");tap("Close")
     for name in ("737 cabin","A320 cabin","White noise","Pink noise","Brown noise","Smooth rail","Deep rail"):
         select_sound(name)
@@ -281,6 +305,7 @@ if __name__=="__main__":
         check_hit(wait_text("Play",widget="android.widget.Button"));screenshot("09-large-text")
         aircraft=ensure_control("Aircraft","android.widget.Button");check_hit(aircraft);screenshot("09b-large-text-library")
         assert hit_bounds(aircraft)[0]>=180,"Large-text library did not reflow to full-width rows"
+        check_changelog()
         assert not fg(),"Unexpected playback after font configuration change"
     finally:
         if original_scale=="null":adb("shell","settings","delete","system","font_scale")
