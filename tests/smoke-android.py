@@ -52,7 +52,7 @@ def choose_timer():
     end=time.monotonic()+25
     while time.monotonic()<end:
         labels=[n.get("text","") for n in xml().iter("node")]
-        if any(re.fullmatch(r"Stops in (?:1[0-4]|15):[0-5]\d",label) for label in labels):return
+        if any(re.fullmatch(r"Stops in (?:14:[0-5]\d|15:00)",label) for label in labels):return
         time.sleep(.5)
     raise AssertionError("Active 15-minute timer countdown not visible")
 def fg():
