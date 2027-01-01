@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""ADB black-box smoke for an isolated, freshly provisioned Android emulator only."""
+import argparse, re, subprocess, time, xml.etree.ElementTree as ET
+P = "io.github.tbols2721.ambientsounds"
+def adb(*args, check=True):
+    return subprocess.run(["adb","-s",SERIAL,*args], check=check, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+def xml():
+    adb("shell","uiautomator","dump","/sdcard/ambient-smoke-ui.xml")
+    return ET.fromstring(adb("shell","cat","/sdcard/ambient-smoke-ui.xml"))
+def wait_text(text,seconds=20):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        for node in xml().iter("node"):
+            if node.get("text")==text or node.get("content-desc")==text:return node
+        time.sleep(.4)
+    raise AssertionError("Missing UI element: "+text)
+def tap(text):
+    node=wait_text(text)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+def fg():
+    text=adb("shell","dumpsys","activity","services",P)
+    return "isForeground=true" in text or "foregroundId=1001" in text
+def wait_fg(expected,seconds=20):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        if fg()==expected:return
+        time.sleep(.25)
+    raise AssertionError("Foreground playback mismatch")
+def launch():
+    adb("shell","am","start","-W","-n",P+"/.MainActivity")
+if __name__=="__main__":
+    q=argparse.ArgumentParser();q.add_argument("--serial",required=True);q.add_argument("--apk",required=True);a=q.parse_args()
+    SERIAL=a.serial
+    if not re.fullmatch(r"emulator-\d+",SERIAL):raise SystemExit("Only an isolated emulator serial is permitted")
+    if adb("shell","getprop","ro.kernel.qemu").strip()!="1":raise SystemExit("Not an emulator")
+    adb("install","-r",a.apk)
+    launch();wait_text("Play")
+    tap("Train interior")
+    tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
+    assert "Train interior" in adb("shell","dumpsys","media_session"),"Media session title not published"
+    adb("shell","input","keyevent","KEYCODE_HOME")
+    time.sleep(3);wait_fg(True)
+    adb("shell","input","keyevent","KEYCODE_SLEEP");time.sleep(5);wait_fg(True)
+    adb("shell","input","keyevent","KEYCODE_WAKEUP")
+    adb("shell","wm","dismiss-keyguard");launch();wait_text("Stop")
+    tap("Stop");wait_text("Play");wait_fg(False)
+    adb("shell","am","force-stop",P);time.sleep(1);wait_fg(False)
+    launch();wait_text("Play")
+    train=wait_text("Train interior");assert train.get("checked")=="true","Sound setting not retained"
+    assert not fg(),"Unexpected restart"
+    tap("Play");wait_text("Playing");wait_text("Stop");wait_fg(True)
+    adb("shell","am","force-stop",P);wait_fg(False)
+    adb("shell","rm","-f","/sdcard/ambient-smoke-ui.xml")
+    print("Isolated Android launch, selection, foreground playback, screen-off, resume, Stop, settings, and force-stop passed")
