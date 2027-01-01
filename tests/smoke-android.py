@@ -84,7 +84,12 @@ def ensure_control(label,widget):
     for _ in range(4):
         try:
             node=wait_text(label,seconds=3,widget=widget)
-            if min(hit_bounds(node))>=47:return node
+            # The app uses edge-to-edge; a complete accessibility node can
+            # still sit behind the system navigation bar. Scroll into the
+            # inner viewport before tapping rather than sending Home.
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+            _,height=screen_size()
+            if min(hit_bounds(node))>=47 and y2<=height*0.9:return node
         except AssertionError:pass
         swipe_scroll(True)
     raise AssertionError("Full 48dp control not reachable: "+label)
@@ -116,14 +121,9 @@ def swipe_scroll(down):
     adb("shell","input","swipe",str(x),str(start),str(x),str(end),"350")
     time.sleep(.4)
 def choose_timer():
-    for _ in range(4):
-        spinner=next((n for n in xml().iter("node") if n.get("class")=="android.widget.Spinner" and n.get("content-desc")=="Sleep timer"),None)
-        if spinner is not None:
-            tap_node(spinner);tap("15 minutes")
-            scroll_top()
-            break
-        swipe_scroll(True)
-    else:raise AssertionError("Sleep timer spinner not visible")
+    spinner=ensure_control("Sleep timer","android.widget.Spinner")
+    check_hit(spinner);tap_node(spinner);tap("15 minutes")
+    scroll_top()
     wait_text("Stop")
     end=time.monotonic()+25
     while time.monotonic()<end:
@@ -156,6 +156,8 @@ if __name__=="__main__":
         adb("install",a.previous_apk)
         launch();wait_text("Play")
         select_prior_sound("Train interior")
+        prior_volume=move_level("Volume",r"(?:Volume · )?[5-8]\d%").split(" · ")[-1]
+        prior_bass=move_level("Bass",r"(?:Bass · )?\+[2-3]\.\d dB").split(" · ")[-1]
         adb("shell","am","force-stop",P)
         wait_fg(False)
     adb("install","-r",a.apk)
@@ -165,6 +167,11 @@ if __name__=="__main__":
     screenshot("01-ready")
     if a.previous_apk:
         assert_selected_sound("Train interior")
+        ensure_control("Volume","android.widget.SeekBar")
+        assert any(n.get("text")==prior_volume for n in xml().iter("node")),"Previous signed app volume lost on upgrade"
+        ensure_control("Bass","android.widget.SeekBar")
+        assert any(n.get("text")==prior_bass for n in xml().iter("node")),"Previous signed app bass lost on upgrade"
+        scroll_top()
     check_hit(wait_text("Play",widget="android.widget.Button"))
     open_library("Train");check_hit(sound("Train interior"));screenshot("02-library");tap("Close")
     for name in ("Aircraft cabin","White noise","Pink noise","Brown noise","Train interior"):
@@ -172,6 +179,10 @@ if __name__=="__main__":
     pin=wait_text("Pin current sound as favorite",widget="android.widget.Button");check_hit(pin);tap_node(pin)
     wait_text("Select favorite: Train interior",widget="android.widget.Button")
     screenshot("03-favorite")
+    select_sound("Aircraft cabin");tap("Replace favorite with current sound")
+    wait_text("Select favorite: Aircraft cabin")
+    select_sound("Train interior");tap("Replace favorite with current sound")
+    wait_text("Select favorite: Train interior")
     select_sound("Aircraft cabin")
     tap("Select favorite: Train interior");assert_selected_sound("Train interior")
     assert not fg(),"Selecting a favorite must not start playback"

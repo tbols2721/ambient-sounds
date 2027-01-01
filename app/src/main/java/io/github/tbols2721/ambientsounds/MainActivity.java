@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         favoritePin.setPadding(dp(11),dp(11),dp(11),dp(11));
         favoritePin.setMinimumWidth(dp(48));favoritePin.setMinWidth(dp(48));
         favoritePin.setMinimumHeight(dp(48));favoritePin.setMinHeight(dp(48));
-        favoritePin.setBackground(choiceBackground());
+        favoritePin.setBackground(favoriteBackground());
         favoritePin.setCompoundDrawablesRelative(glyph(R.drawable.ic_star_outline,24,MUTED),null,null,null);
         favoritePin.setOnClickListener(v->pinCurrent());
         header.addView(favoritePin,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -106,11 +106,12 @@ public final class MainActivity extends Activity {
         favoriteShortcut.setPadding(dp(12),dp(6),dp(12),dp(6));
         favoriteShortcut.setMinimumHeight(dp(48));favoriteShortcut.setMinHeight(dp(48));
         favoriteShortcut.setCompoundDrawablePadding(dp(8));
-        favoriteShortcut.setBackground(choiceBackground());
+        favoriteShortcut.setBackground(favoriteBackground());
         favoriteShortcut.setCompoundDrawablesRelative(glyph(R.drawable.ic_star_filled,19,ACCENT),null,null,null);
         favoriteShortcut.setOnClickListener(v->{Ambience.Sound favorite=prefs.favorite();if(favorite!=null)chooseSound(favorite);else updateFavorite();});
         favoriteShortcut.setVisibility(View.GONE);
-        content.addView(favoriteShortcut,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams favoriteParams=new LinearLayout.LayoutParams(-1,-2);
+        favoriteParams.topMargin=dp(6);content.addView(favoriteShortcut,favoriteParams);
         gap(content,10);
 
         // At landscape/tablet widths use two equal panels. At large text
@@ -233,7 +234,7 @@ public final class MainActivity extends Activity {
             RadioButton item=new RadioButton(this);
             item.setId(View.generateViewId());item.setText(entry.title());
             item.setTextSize(17);item.setTextColor(INK);item.setTypeface(MEDIUM);
-            item.setButtonTintList(ColorStateList.valueOf(ACCENT));
+            item.setButtonTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{ACCENT,MUTED}));
             item.setMinHeight(dp(56));item.setMinimumHeight(dp(56));
             item.setPadding(dp(8),dp(6),dp(8),dp(6));
             item.setChecked(prefs.sound()==entry.sound);
@@ -351,7 +352,7 @@ public final class MainActivity extends Activity {
             }
             public void onNothingSelected(AdapterView<?> p){}
         });
-        box.addView(duration,new LinearLayout.LayoutParams(-1,-2));
+        box.addView(duration,new LinearLayout.LayoutParams(-1,dp(48)));
     }
 
     private void interruptions(LinearLayout parent){
@@ -387,6 +388,12 @@ public final class MainActivity extends Activity {
         GradientDrawable base=ready?gradient(CRIMSON,CRIMSON_DARK,34,ACCENT,1):
                 gradient(PANEL_TOP,BACKGROUND,34,ACCENT,2);
         return new RippleDrawable(ColorStateList.valueOf(0x33ffffff),base,null);
+    }
+    private Drawable favoriteBackground(){
+        StateListDrawable states=new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused},gradient(PANEL_TOP,PANEL,12,INK,2));
+        states.addState(new int[]{},gradient(PANEL_TOP,BACKGROUND,12,CONTROL_BORDER,1));
+        return new RippleDrawable(ColorStateList.valueOf(0x26ffffff),states,null);
     }
     private Drawable choiceBackground(){
         StateListDrawable states=new StateListDrawable();

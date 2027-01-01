@@ -172,7 +172,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: timeout --signal=TERM --kill-after=15s 5m release/signed-smoke.sh
+          script: timeout --signal=TERM --kill-after=15s 8m release/signed-smoke.sh
   publish:
     name: Publish verified immutable Android release
     needs: [verified-unsigned,sign,signed-smoke]
