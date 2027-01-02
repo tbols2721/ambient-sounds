@@ -2,9 +2,11 @@
 """Publish only exact locally verified, same-run Xfce artifacts on protected main.
 No signing secrets. Namespace and release history fail closed, no overwrites.
 """
-import hashlib,json,os,pathlib,re,subprocess,sys,tempfile
+import hashlib,importlib.util,json,os,pathlib,re,subprocess,sys,tempfile
+from urllib.parse import quote
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'release'))
 from namespaces import validated,namespace,SEM
+spec=importlib.util.spec_from_file_location("strict_package",pathlib.Path(__file__).with_name("tests")/"strict-package.py");strict=importlib.util.module_from_spec(spec);spec.loader.exec_module(strict)
 REPO=os.environ['GITHUB_REPOSITORY']
 SOURCE=os.environ['GITHUB_SHA']
 assert REPO=='tbols2721/ambient-sounds' and re.fullmatch('[0-9a-f]{40}',SOURCE)
@@ -55,15 +57,58 @@ def verify(directory,v,source):
     for a in ('amd64','arm64'):
         subprocess.run(['python3','-B','xfce/tests/verify-deb.py',str(d/f'ambient-sounds-xfce_{v}_{a}.deb'),a,v,source],check=True,timeout=30)
 def release_data(tag):
-    data=api('releases/tags/'+tag)
-    assert data['tag_name']==tag and not data['prerelease'] and type(data['immutable']) is bool
+    # GitHub's by-tag endpoint can return 404 for a draft even when the
+    # authenticated write-capable list contains it. Resolve exactly one
+    # numeric release ID from the bounded complete list, then read by ID.
+    assert namespace(tag)=='xfce'
+    rows=call('api','--paginate',f'repos/{REPO}/releases?per_page=100','--jq','.[] | [.tag_name,.id] | @tsv').splitlines()
+    assert len(rows)<=10000 and all(len(line)<=256 for line in rows)
+    parsed=[line.split('\t') for line in rows]
+    assert all(len(r)==2 and re.fullmatch('[1-9][0-9]{0,19}',r[1]) for r in parsed)
+    assert len({r[0] for r in parsed})==len(parsed) and len({r[1] for r in parsed})==len(parsed)
+    matches=[int(r[1]) for r in parsed if r[0]==tag]
+    assert len(matches)==1,'Release missing or ambiguous in authenticated list'
+    data=api('releases/'+str(matches[0]))
+    assert data['id']==matches[0] and data['tag_name']==tag and not data['prerelease'] and type(data['immutable']) is bool
     assets=data['assets'];assert len({a['name'] for a in assets})==len(assets)
     expected=names(tag.removeprefix('xfce-v'))
     assert all(a['name'] in expected and 0<a['size']<=25_000_000 for a in assets)
     return data
+def asset_bytes(asset):
+    assert type(asset['id']) is int and asset['id']>0 and 0<asset['size']<=25_000_000
+    proc=subprocess.Popen(['timeout','--kill-after=5s','90s','gh','api','-H','Accept: application/octet-stream',f'repos/{REPO}/releases/assets/{asset["id"]}'],stdout=subprocess.PIPE,start_new_session=True)
+    try:
+        raw=proc.stdout.read(asset['size']+1)
+        assert len(raw)==asset['size'] and not proc.stdout.read(1)
+        assert proc.wait(timeout=5)==0
+        assert asset['digest']=='sha256:'+hashlib.sha256(raw).hexdigest()
+        return raw
+    finally:strict.terminate_owned(proc)
 def download(tag,filename,d):
-    write('release','download',tag,'--repo',REPO,'--pattern',filename,'--dir',str(d))
-    p=d/filename;assert p.is_file() and not p.is_symlink()
+    data=release_data(tag)
+    matches=[a for a in data['assets'] if a['name']==filename]
+    assert len(matches)==1 and filename in names(tag.removeprefix('xfce-v'))
+    p=d/filename
+    with p.open('xb') as out:out.write(asset_bytes(matches[0]))
+    assert p.is_file() and not p.is_symlink()
+def upload(tag,path,body):
+    data=release_data(tag)
+    assert data['draft'] and data['target_commitish']==SOURCE and path.name in names(tag.removeprefix('xfce-v'))
+    assert data['body'] in (body,body.removesuffix('\n'))
+    assert path.name not in {a['name'] for a in data['assets']}
+    assert tag_ref(tag)==SOURCE
+    result=json.loads(call('api','--method','POST','-H','Content-Type: application/octet-stream','--input',str(path),f'https://uploads.github.com/repos/{REPO}/releases/{data["id"]}/assets?name={quote(path.name,safe="")}'))
+    assert result['name']==path.name and result['size']==path.stat().st_size and result['digest']=='sha256:'+filehash(path)
+def publish_draft(tag,candidate,body):
+    data=release_data(tag)
+    assert data['draft'] and data['target_commitish']==SOURCE and tag_ref(tag)==SOURCE
+    assert data['body'] in (body,body.removesuffix('\n'))
+    assert {a['name'] for a in data['assets']}==names(tag.removeprefix('xfce-v'))
+    for a in data['assets']:
+        p=candidate/a['name']
+        assert a['size']==p.stat().st_size and a['digest']=='sha256:'+filehash(p)
+    result=json.loads(call('api','--method','PATCH',f'repos/{REPO}/releases/{data["id"]}','-F','draft=false','-f','make_latest=false'))
+    assert result['id']==data['id'] and not result['draft'] and result['tag_name']==tag
 def check_published(tag,source):
     data=release_data(tag);v=tag.removeprefix('xfce-v')
     assert not data['draft'] and {a['name'] for a in data['assets']}==names(v)
@@ -122,7 +167,7 @@ def main():
             assert a['digest']=='sha256:'+filehash(d/a['name'])
         present={a['name'] for a in data['assets']}
         for filename in sorted(names(version)-present):
-            write('release','upload',tag,'--repo',REPO,str(candidate/filename))
+            upload(tag,candidate/filename,body)
         final=d/'final';final.mkdir()
         data=release_data(tag);assert data['draft'] and {a['name'] for a in data['assets']}==names(version)
         assert data['body'] in (body,body.removesuffix('\n'))
@@ -133,7 +178,7 @@ def main():
         verify(final,version,SOURCE)
         guard();assert tag_ref(tag)==SOURCE;assert (tag,True,SOURCE) in histories()
         mobile_before=latest_mobile()
-        write('release','edit',tag,'--repo',REPO,'--draft=false','--latest=false')
+        publish_draft(tag,candidate,body)
         mobile_after=latest_mobile()
         assert version_tuple(mobile_after[1:])>=version_tuple(mobile_before[1:])
         assert tag_ref(tag)==SOURCE

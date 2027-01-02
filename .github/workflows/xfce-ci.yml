@@ -33,6 +33,7 @@ jobs:
           xfce/tests/test-renderer.sh
           python3 -B xfce/tests/test-run.py -v
           python3 -B xfce/tests/test-strict-package.py -v
+          python3 -B xfce/tests/test-release-api.py -v
           mkdir "$RUNNER_TEMP/xfce-build" "$RUNNER_TEMP/xfce-repeat"
           xfce/build-deb.sh "$RUNNER_TEMP/xfce-build"
           xfce/build-deb.sh "$RUNNER_TEMP/xfce-repeat"
