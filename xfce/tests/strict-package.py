@@ -1,5 +1,5 @@
 """Bounded binary container readers. No archive path extraction or extension processing."""
-import hashlib,io,pathlib,stat,tarfile,zipfile
+import hashlib,io,os,pathlib,signal,stat,tarfile,zipfile
 BLOCK=512
 MAX_ZIP=27_000_000
 MAX_DEB=25_000_000
@@ -8,6 +8,30 @@ def exact(stream,n):
     data=stream.read(n)
     assert len(data)==n,'Truncated archive'
     return data
+def terminate_owned(proc):
+    # All callers start a new session. If wait has not reaped the leader, its
+    # process-group identity cannot have been recycled. Kill the whole owned
+    # group, including any decompressor/download child, not just the wrapper.
+    if proc.returncode is None:
+        try:os.killpg(proc.pid,signal.SIGKILL)
+        except ProcessLookupError:pass
+        proc.wait(timeout=5)
+    if proc.stdout:proc.stdout.close()
+def expected_control(version,arch):
+    return f"""Package: ambient-sounds-xfce
+Version: {version}
+Architecture: {arch}
+Section: sound
+Priority: optional
+Maintainer: Ambient Sounds contributors <tbols2721@users.noreply.github.com>
+Depends: xfce4-panel (>= 4.18), libxfce4panel-2.0-4 (>= 4.18), libgtk-3-0t64 (>= 3.24), libglib2.0-0t64 (>= 2.72), libatk1.0-0t64, libc6 (>= 2.34), default-jre-headless | java17-runtime-headless, ffmpeg, pulseaudio-utils
+Homepage: https://github.com/tbols2721/ambient-sounds
+Description: Offline Ambient Sounds plugin for the Xfce panel
+ A native panel control for continuous original rail/noise and
+ two verified CC0 cabin recordings. No autoplay or recording.
+""".encode()
+def verify_control(raw,version,arch):
+    assert raw==expected_control(version,arch),'Unexpected Debian control stanza'
 def allowed_dirs(files):
     return {str(parent) for name in files for parent in pathlib.PurePosixPath(name).parents}
 def read_tar(stream,expected,limit):
@@ -35,6 +59,11 @@ def read_tar(stream,expected,limit):
         assert header[156:157] in (b'0',b'\0',b'5'),'Unsupported archive member type'
         namefield=header[:100]
         assert b'\0' not in namefield or not namefield.split(b'\0',1)[1].strip(b'\0'),'Aliased member name'
+        # POSIX USTAR prefix can also alias a visible filename through a NUL.
+        # GNU tar uses this region for different fields, not a path prefix.
+        if header[257:263]==b'ustar\0':
+            prefix=header[345:500]
+            assert b'\0' not in prefix or not prefix.split(b'\0',1)[1].strip(b'\0'),'Aliased USTAR prefix'
         m=tarfile.TarInfo.frombuf(header,'utf-8','strict')
         name=m.name.removeprefix('./').rstrip('/')
         assert name not in seen and len(seen)<len(expected)+len(dirs),'Duplicate or excessive member'

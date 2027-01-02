@@ -29,7 +29,7 @@ def verify(run,jobs,artifacts,repo,source,runid,attempt):
     return selected
 def download(repo,artifact):
     # Exact numeric artifact ID, bounded compressed bytes, no credential logging.
-    proc=subprocess.Popen(['timeout','90s','gh','api',f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"],stdout=subprocess.PIPE)
+    proc=subprocess.Popen(['timeout','--kill-after=5s','90s','gh','api',f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"],stdout=subprocess.PIPE,start_new_session=True)
     try:
         raw=proc.stdout.read(strict.MAX_ZIP+1)
         assert len(raw)<=strict.MAX_ZIP
@@ -37,7 +37,7 @@ def download(repo,artifact):
         assert proc.wait(timeout=5)==0
         return raw
     finally:
-        if proc.poll() is None:proc.kill();proc.wait(timeout=5)
+        strict.terminate_owned(proc)
 def main():
     repo=os.environ['GITHUB_REPOSITORY'];source=os.environ['GITHUB_SHA'];runid=int(os.environ['GITHUB_RUN_ID']);attempt=int(os.environ['GITHUB_RUN_ATTEMPT'])
     assert os.environ['GITHUB_EVENT_NAME']=='push' and os.environ['GITHUB_REF']=='refs/heads/main'

@@ -7,15 +7,16 @@ p=pathlib.Path(path)
 assert arch in ('amd64','arm64') and re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)',version) and re.fullmatch(r'[a-f0-9]{40}',source)
 assert p.name==f'ambient-sounds-xfce_{version}_{arch}.deb' and 17_000_000<p.stat().st_size<25_000_000
 def tar(kind,expected,limit):
-    proc=subprocess.Popen(['timeout','30s','dpkg-deb',kind,str(p)],stdout=subprocess.PIPE)
+    proc=subprocess.Popen(['timeout','--kill-after=5s','30s','dpkg-deb',kind,str(p)],stdout=subprocess.PIPE,start_new_session=True)
     try:
         files=strict.read_tar(proc.stdout,expected,limit)
         assert proc.wait(timeout=5)==0
         return files
     finally:
-        if proc.poll() is None:proc.kill();proc.wait(timeout=5)
+        strict.terminate_owned(proc)
 # Validate control archive before using dpkg-deb field parsing.
 ctl=tar('--ctrl-tarfile',{'control':(0o644,16_384)},65_536)
+strict.verify_control(ctl['control'][1],version,arch)
 field=lambda name:subprocess.check_output(['dpkg-deb','--field',str(p),name],text=True,timeout=15).strip()
 assert field('Package')=='ambient-sounds-xfce' and field('Version')==version and field('Architecture')==arch
 depends=field('Depends')
