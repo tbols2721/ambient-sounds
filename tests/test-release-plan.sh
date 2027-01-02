@@ -5,6 +5,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)";trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/fixture/"{release,app,out,bin,fixtures}
 cp "$root/release/"{plan,verify-main}.sh "$tmp/fixture/release/"
+cp "$root/release/namespaces.py" "$tmp/fixture/release/"
 cp "$root/app/build.gradle" "$tmp/fixture/app/"
 cd "$tmp/fixture"
 sed -i -E "s/versionCode [0-9]+$/versionCode 3/;s/versionName '[^']+'$/versionName '0.1.0'/" app/build.gradle
@@ -43,21 +44,26 @@ case "$*" in
   *releases?per_page*)
     case "$mode" in
       malformed) printf 'malformed\n';;
-      prior|insert|draft|same) printf 'v0.0.8\tfalse\tfalse\t1\n';;
+      prior|insert|draft|same|mixed|desktop-draft|desktop-orphan|unknown) printf 'v0.0.8\tfalse\tfalse\t1\n';;
     esac
     case "$mode" in
       insert) printf 'v0.0.9\tfalse\tfalse\t2\n';;
       draft) printf 'v0.1.0\ttrue\tfalse\t3\n';;
       same) printf 'v0.1.0\tfalse\tfalse\t3\n';;
+      mixed) printf 'xfce-v0.1.0\tfalse\tfalse\t4\n';;
+      desktop-draft) printf 'xfce-v0.1.0\ttrue\tfalse\t4\n';;
+      unknown) printf 'other-v0.1.0\tfalse\tfalse\t4\n';;
     esac;;
-  *git/matching-refs/tags/v*)
+  *git/matching-refs/tags/*)
     case "$mode" in
-      prior|insert|draft|same) printf 'refs/tags/v0.0.8\tcommit\t%s\n' "$OLDER";;
+      prior|insert|draft|same|mixed|desktop-draft|desktop-orphan|unknown) printf 'refs/tags/v0.0.8\tcommit\t%s\n' "$OLDER";;
       fail) exit 2;;
     esac
     case "$mode" in
       insert) printf 'refs/tags/v0.0.9\tcommit\t%s\n' "$PRIOR";;
       draft|same|orphan) printf 'refs/tags/v0.1.0\tcommit\t%s\n' "$SOURCE";;
+      mixed|desktop-draft|desktop-orphan) printf 'refs/tags/xfce-v0.1.0\tcommit\t%s\n' "$SOURCE";;
+      unknown) printf 'refs/tags/other-v0.1.0\tcommit\t%s\n' "$SOURCE";;
     esac;;
   *compare/*) printf 'ahead\n';;
   "release view "*)
@@ -74,7 +80,7 @@ MOCK
 chmod +x bin/gh
 [[ "$(release/plan.sh out)" == true ]]
 [[ "$(release/plan.sh plan-only out/plan.json)" == true ]]
-for mode in malformed orphan fail missing-minsdk; do
+for mode in malformed orphan fail missing-minsdk desktop-orphan unknown; do
   if MODE="$mode" release/plan.sh plan-only out/plan.json; then echo "Accepted invalid plan $mode";exit 1;fi
 done
 if MODE=prior release/plan.sh plan-only out/plan.json; then echo 'Accepted changed first-release predecessor';exit 1;fi
@@ -83,6 +89,8 @@ mkdir prior-out same-out
 cmp prior-out/previous.apk "$FIXTURES/v0.0.8/ambient-sounds-0.0.8.apk"
 [[ "$(MODE=prior release/plan.sh plan-only prior-out/plan.json)" == true ]]
 [[ "$(MODE=draft release/plan.sh plan-only prior-out/plan.json)" == true ]]
+[[ "$(MODE=mixed release/plan.sh plan-only prior-out/plan.json)" == true ]]
+[[ "$(MODE=desktop-draft release/plan.sh plan-only prior-out/plan.json)" == true ]]
 if MODE=insert release/plan.sh plan-only prior-out/plan.json; then echo 'Accepted lower-prior insertion';exit 1;fi
 [[ "$(MODE=same release/plan.sh same-out)" == false ]]
 sed -i -E "s/versionCode 3$/versionCode 1/" app/build.gradle

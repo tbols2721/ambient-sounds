@@ -68,7 +68,7 @@ done
 [[ "$(release/plan.sh plan-only "$plan")" == true ]]
 release/verify-main.sh
 gh release view "$tag" --repo "$REPO" --json body | python3 -B tools/changelog.py --verify-body "$tmp/notes.md"
-gh release edit "$tag" --repo "$REPO" --draft=false
+gh release edit "$tag" --repo "$REPO" --draft=false --latest=true
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease --jq '(.isDraft|not) and (.isPrerelease|not)')" == true ]]
 gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' | sort | cmp - "$tmp/expected.txt"
