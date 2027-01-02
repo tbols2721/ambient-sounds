@@ -1,0 +1,104 @@
+name: Xfce package verification
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Xfce ${{ matrix.arch }} package and native acceptance
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install native build and isolated panel test dependencies
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config binutils dpkg-dev default-jdk-headless libxfce4panel-2.0-dev libgtk-3-dev xfce4-panel xfwm4 pulseaudio pulseaudio-utils ffmpeg python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth dbus-x11 imagemagick
+      - name: Check original renderers and deterministic native package
+        run: |
+          set -euo pipefail
+          xfce/tests/test-renderer.sh
+          python3 -B xfce/tests/test-run.py -v
+          python3 -B xfce/tests/test-strict-package.py -v
+          mkdir "$RUNNER_TEMP/xfce-build" "$RUNNER_TEMP/xfce-repeat"
+          xfce/build-deb.sh "$RUNNER_TEMP/xfce-build"
+          xfce/build-deb.sh "$RUNNER_TEMP/xfce-repeat"
+          name="ambient-sounds-xfce_$(cat xfce/VERSION)_${{ matrix.arch }}.deb"
+          cmp "$RUNNER_TEMP/xfce-build/$name" "$RUNNER_TEMP/xfce-repeat/$name"
+      - name: Install and exercise native panel in a disposable session
+        run: |
+          set -euo pipefail
+          name="ambient-sounds-xfce_$(cat xfce/VERSION)_${{ matrix.arch }}.deb"
+          sudo apt-get install -y "$RUNNER_TEMP/xfce-build/$name"
+          runtime="/run/user/$(id -u)"
+          test ! -L "$runtime" && test ! -e "$runtime/pulse"
+          sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" "$runtime"
+          mkdir "$RUNNER_TEMP/xfce-evidence"
+          AMBIENT_XFCE_DISPOSABLE=yes xvfb-run -a -s '-screen 0 1024x768x24' dbus-run-session -- bash xfce/tests/smoke-panel.sh "$RUNNER_TEMP/xfce-evidence"
+      - name: Verify the same amd64 package on Debian 13
+        if: matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          deb="$RUNNER_TEMP/xfce-build/ambient-sounds-xfce_$(cat xfce/VERSION)_amd64.deb"
+          mkdir "$RUNNER_TEMP/debian-evidence"
+          docker run --rm --mount "type=bind,source=$deb,target=/tmp/ambient.deb,readonly" --mount "type=bind,source=$GITHUB_WORKSPACE/xfce/tests,target=/opt/tests,readonly" --mount "type=bind,source=$RUNNER_TEMP/debian-evidence,target=/evidence" \
+            debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends /tmp/ambient.deb xfwm4 pulseaudio python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth dbus-x11 imagemagick
+              useradd -m -u 1000 qa
+              install -d -m 0700 -o qa -g qa /run/user/1000
+              chown qa:qa /evidence
+              runuser -u qa -- env AMBIENT_XFCE_DISPOSABLE=yes xvfb-run -a -s "-screen 0 1024x768x24" dbus-run-session -- bash /opt/tests/smoke-panel.sh /evidence'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: xfce-package-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/xfce-build/*.deb
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: xfce-evidence-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/xfce-evidence
+            ${{ runner.temp }}/debian-evidence
+          retention-days: 2
+  publish:
+    name: Publish verified Xfce packages
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: ambient-signed-main-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact successful same-attempt package jobs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B xfce/tests/verify-run.py "$RUNNER_TEMP/candidate"
+      - name: Publish verified desktop namespace, never change mobile latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B xfce/release.py "$RUNNER_TEMP/candidate"

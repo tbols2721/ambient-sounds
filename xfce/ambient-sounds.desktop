@@ -1,0 +1,9 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Encoding=UTF-8
+Name=Ambient Sounds
+Comment=Offline ambient audio playback
+Icon=multimedia-volume-control
+X-XFCE-Module=ambient-sounds
+X-XFCE-API=2.0
+X-XFCE-Internal=FALSE

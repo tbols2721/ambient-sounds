@@ -12,8 +12,9 @@ tag=v$version
 pin="$(cat release/signing-cert.sha256)"; [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
 tmp="$(mktemp -d)";trap 'rm -rf "$tmp"' EXIT
 # Successful request, no 404/error-as-absence. Inspect exact immutable direct tag refs.
-gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | [.tag_name,.draft,.prerelease,.id] | @tsv' >"$tmp/releases"
-gh api --paginate "repos/$REPO/git/matching-refs/tags/v?per_page=100" --jq '.[] | [.ref,.object.type,.object.sha] | @tsv' >"$tmp/refs"
+gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | [.tag_name,.draft,.prerelease,.id] | @tsv' >"$tmp/all-releases"
+gh api --paginate "repos/$REPO/git/matching-refs/tags/?per_page=100" --jq '.[] | [.ref,.object.type,.object.sha] | @tsv' >"$tmp/all-refs"
+python3 -B release/namespaces.py "$tmp/all-releases" "$tmp/all-refs" mobile "$tmp/releases" "$tmp/refs"
 python3 - "$tmp" <<'PY'
 import pathlib,sys,re
 p=pathlib.Path(sys.argv[1]);r=[x.split("\t") for x in (p/"releases").read_text().splitlines()];t=[x.split("\t") for x in (p/"refs").read_text().splitlines()]
