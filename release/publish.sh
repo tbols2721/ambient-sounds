@@ -9,6 +9,7 @@ IFS=$'\t' read -r version code < <(release/inspect-apk.sh "$apk" signed)
 tag="v$version"
 tmp="$(mktemp -d "$RUNNER_TEMP/ambient-publish.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
+python3 -B tools/changelog.py --release-notes "$version" > "$tmp/notes.md"
 pin="$(cat release/signing-cert.sha256)"
 cp "$apk" "$tmp/ambient-sounds-$version.apk"
 (
@@ -33,13 +34,15 @@ if [[ -z "$existing" ]]; then
   release/verify-main.sh
   gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SOURCE" >/dev/null
   [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]
-  gh release create "$tag" --repo "$REPO" --verify-tag --target "$SOURCE" --draft --title "Ambient Sounds $version" --notes "Offline APK. Verify SHA256SUMS and the signing certificate in release.json."
+  gh release create "$tag" --repo "$REPO" --verify-tag --target "$SOURCE" --draft --title "Ambient Sounds $version" --notes-file "$tmp/notes.md"
 else
   [[ "$existing" == true ]] || exit 1
 fi
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.type)" == commit ]]
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,tagName --jq '.isDraft and (.isPrerelease|not) and (.tagName=="'"$tag"'")')" == true ]]
+gh release view "$tag" --repo "$REPO" --json body | python3 -B tools/changelog.py --verify-body "$tmp/notes.md"
+
 # Reconcile partial draft only, compare each existing byte; never clobber assets.
 gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' >"$tmp/assets.txt"
 mapfile -t assets <"$tmp/assets.txt"
@@ -64,8 +67,10 @@ done
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,tagName --jq '.isDraft and (.isPrerelease|not) and (.tagName=="'"$tag"'")')" == true ]]
 [[ "$(release/plan.sh plan-only "$plan")" == true ]]
 release/verify-main.sh
+gh release view "$tag" --repo "$REPO" --json body | python3 -B tools/changelog.py --verify-body "$tmp/notes.md"
 gh release edit "$tag" --repo "$REPO" --draft=false
 [[ "$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha)" == "$SOURCE" ]]
 [[ "$(gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease --jq '(.isDraft|not) and (.isPrerelease|not)')" == true ]]
 gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' | sort | cmp - "$tmp/expected.txt"
+gh release view "$tag" --repo "$REPO" --json body | python3 -B tools/changelog.py --verify-body "$tmp/notes.md"
 gh release view "$tag" --repo "$REPO" --json url,isDraft,assets

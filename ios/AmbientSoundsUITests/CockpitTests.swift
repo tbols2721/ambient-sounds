@@ -26,6 +26,43 @@ final class CockpitTests: XCTestCase {
         expectation(for:NSPredicate(format:"label == %@",text),evaluatedWith:label)
         waitForExpectations(timeout:timeout)
     }
+    func testWhatsNewAtAccessibilityTextSize() throws {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let changes=app.buttons["whatsNew"]
+        for _ in 0..<10 where !changes.isHittable { app.swipeUp() }
+        XCTAssertTrue(changes.isHittable)
+        XCTAssertGreaterThanOrEqual(changes.frame.height,48)
+        changes.tap()
+        let title=app.navigationBars["What's new"]
+        XCTAssertTrue(title.waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["Changes in this iPhone source build. Works offline. No signed iPhone release is provided."].exists)
+        func reveal(_ element:XCUIElement) {
+            for _ in 0..<10 where !element.isHittable {
+                XCTAssertFalse(app.staticTexts["changelog.version.0.1.0"].exists,"Android-only first release shown on iPhone")
+                app.swipeUp()
+            }
+            XCTAssertTrue(element.isHittable)
+        }
+        // This version's actual source ledger must be visible, not merely an
+        // informational heading that could coexist with a failed resource read.
+        let current=app.staticTexts["changelog.version.0.2.1"]
+        reveal(current);XCTAssertTrue(current.label.contains("0.2.1"))
+        reveal(app.staticTexts["Added · Read versioned changes offline under About and What's new."])
+        reveal(app.staticTexts["changelog.version.0.2.0"])
+        // XCUI subscripting interprets the string as an identifier; identifiers
+        // have a 128-character limit. Match the complete accessibility label.
+        let priorNote = app.staticTexts.matching(NSPredicate(format:"label == %@", "Added · Initial native iPhone source candidate includes the cabin recordings, rail and noise, local settings, favorite and sleep timer. Unsigned test builds only.")).firstMatch
+        reveal(priorNote)
+        reveal(app.staticTexts["Dates record changes, not publication times."])
+        XCTAssertFalse(app.staticTexts["changelog.version.0.1.0"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "First signed Android release")).firstMatch.exists)
+        title.buttons["Close"].tap()
+        for _ in 0..<10 where !app.buttons["transport"].isHittable { app.swipeDown() }
+        XCTAssertTrue(app.buttons["transport"].isHittable)
+        XCTAssertEqual(app.buttons["transport"].label,"Play")
+    }
     func testActualCatalogPlaybackAndRememberedSelection() throws {
         let transport=app.buttons["transport"]
         XCTAssertEqual(transport.label,"Play")

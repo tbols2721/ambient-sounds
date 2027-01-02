@@ -151,10 +151,46 @@ public final class MainActivity extends Activity {
         gap(right,10);
         interruptions(right);
         gap(right,8);
+        LinearLayout about=card(right,false);
+        about.addView(section("ABOUT"));
+        Button changes=new Button(this);
+        changes.setText("What's new");changes.setAllCaps(false);
+        changes.setTextColor(INK);changes.setTextSize(16);
+        changes.setMinHeight(dp(48));changes.setMinimumHeight(dp(48));
+        changes.setBackground(choiceBackground());
+        changes.setOnClickListener(v->showChangelog());
+        about.addView(changes,new LinearLayout.LayoutParams(-1,-2));
         TextView safety=text("Listen at a comfortable volume. External warnings may be harder to hear.",12,MUTED,Typeface.DEFAULT);
         safety.setPadding(dp(2),dp(3),dp(2),dp(6));right.addView(safety);
         updateSelection(prefs.sound());
         listener.changed(PlaybackService.State.IDLE,0);
+    }
+
+    private void showChangelog(){
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout content=vertical();
+        content.setPadding(dp(20),dp(10),dp(20),dp(16));
+        scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
+        content.addView(text("Changes in this Android build. Works offline.",16,INK,Typeface.DEFAULT));
+        try {
+            var releases=Changelog.load(this);
+            for(var release:releases){
+                gap(content,12);
+                TextView heading=text(release.version()+" · "+release.date(),18,INK,MEDIUM);
+                if(android.os.Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+                content.addView(heading);
+                for(String change:release.changes()){
+                    gap(content,6);content.addView(text(change,16,INK,Typeface.DEFAULT));
+                }
+            }
+            if(releases.isEmpty())content.addView(text("No Android changes are listed.",16,INK,Typeface.DEFAULT));
+        } catch(Exception unavailable){
+            content.addView(text("The bundled changelog is unavailable in this build.",16,INK,Typeface.DEFAULT));
+        }
+        gap(content,12);
+        content.addView(text("Dates record changes, not publication times.",14,MUTED,Typeface.DEFAULT));
+        new AlertDialog.Builder(this).setTitle("What's new").setView(scroll)
+                .setPositiveButton("Close",null).show();
     }
 
     private void transport(LinearLayout parent){

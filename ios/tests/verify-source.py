@@ -24,8 +24,10 @@ for name,seconds,size,fdigest,pdigest in entries:
         bundle=Path(sys.argv[1]);p=bundle/f'{name}.flac'
         assert p.stat().st_size==int(size) and hashlib.file_digest(p.open('rb'),'sha256').hexdigest()==fdigest
 if len(sys.argv)==2:
-    bundle=Path(sys.argv[1]);assert sorted(x.name for x in bundle.rglob('*.flac')) == sorted(f'{x[0]}.flac' for x in entries)
-    built=plistlib.loads((bundle/'Info.plist').read_bytes());assert built['CFBundleIdentifier']=='io.github.tbols2721.ambientsounds' and built['UIBackgroundModes']==['audio']
+    bundle=Path(sys.argv[1]);assert (bundle/'changelog.json').read_bytes()==(root/'app/src/main/assets/changelog.json').read_bytes()
+    assert sorted(x.name for x in bundle.rglob('*.flac')) == sorted(f'{x[0]}.flac' for x in entries)
+    built=plistlib.loads((bundle/'Info.plist').read_bytes());assert built['CFBundleShortVersionString']==__import__('json').loads((root/'app/src/main/assets/changelog.json').read_bytes())['releases'][0]['version']
+    assert built['CFBundleIdentifier']=='io.github.tbols2721.ambientsounds' and built['UIBackgroundModes']==['audio']
     assert plistlib.loads((bundle/'PrivacyInfo.xcprivacy').read_bytes())==privacy
 assert len(sys.argv) in (1,2)
 for p in source.glob('*.swift'):

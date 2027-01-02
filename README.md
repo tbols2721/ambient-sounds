@@ -6,7 +6,7 @@ No microphone recording, account, ads, networking, arbitrary media import, or co
 
 ## Android app
 
-Download a verified signed APK from [GitHub Releases](https://github.com/tbols2721/ambient-sounds/releases). Use the same signing lineage for compatible future updates. Existing aircraft/train saved IDs select their updated sounds; old levels and timer preferences remain local. Opening the app only restores settings, never starts playback. See [interface design](docs/interface.md) for controls, accessibility boundaries and design evidence.
+Download a verified signed APK from [GitHub Releases](https://github.com/tbols2721/ambient-sounds/releases). Use the same signing lineage for compatible future updates. Existing aircraft/train saved IDs select their updated sounds; old levels and timer preferences remain local. Opening the app only restores settings, never starts playback. From candidate builds 0.2.1 and later, scroll to **About → What's new** for bundled offline change notes. The [changelog](CHANGELOG.md) covers Android releases and unsigned iPhone source separately; see [change-note maintenance](docs/changelog.md). See [interface design](docs/interface.md) for controls, accessibility boundaries and design evidence.
 
 ## Install and build
 

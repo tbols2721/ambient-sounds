@@ -18,6 +18,7 @@ fi
 # original package, SDK, version, signature and lineage checks without requiring new assets.
 if [[ "$mode" == unsigned || "$mode" == signed ]]; then
   python3 tests/verify-recordings.py "$apk" >&2
+  python3 -B tools/changelog.py --verify-apk "$apk" >&2
 fi
 [[ "$(sed -n "s/^sdkVersion:'\([^']*\)'$/\1/p" <<<"$badging")" == 26 ]]
 [[ "$(sed -n "s/^targetSdkVersion:'\([^']*\)'$/\1/p" <<<"$badging")" == 35 ]]

@@ -21,6 +21,8 @@ jobs:
         run: |
           python3 tests/verify-recordings.py
           python3 ios/tests/verify-source.py
+          python3 -B tools/changelog.py --check
+          python3 -B tests/test-changelog.py
           ios/tests/test-dsp.sh
           swiftc ios/AmbientSounds/EngineChangePolicy.swift ios/tests/EngineChangePolicyTests.swift -o "$RUNNER_TEMP/ambient-engine-change-tests"
           "$RUNNER_TEMP/ambient-engine-change-tests"
