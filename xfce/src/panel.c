@@ -17,13 +17,13 @@ typedef struct State State;
 struct State {
     gint refs;
     XfcePanelPlugin *plugin;
-    GtkWidget *play,*icon,*status,*popover,*choose,*favorite,*play_favorite,*volume,*bass;
+    GtkWidget *play,*icon,*status,*popover,*menu,*choose,*favorite,*play_favorite,*volume,*bass;
     GSubprocess *child;
     GDataInputStream *messages;
     GCancellable *read_cancel;
     guint timeout, level_timer, startup_timer;
     int selected, pinned, vol, db10, pending;
-    gboolean disposed, stopping, playing, failed, updating;
+    gboolean disposed, stopping, playing, failed, updating, autohide_blocked;
 };
 static State *ref_state(State *s){s->refs++;return s;}
 static void unref_state(State *s){if(--s->refs==0)g_free(s);}
@@ -205,8 +205,29 @@ static void level_cb(GtkRange *range,State *s){
     else s->db10=(int)(gtk_range_get_value(range)*10.0+0.5);
     if(!s->level_timer)s->level_timer=g_timeout_add_full(G_PRIORITY_DEFAULT,80,flush_levels,ref_state(s),(GDestroyNotify)unref_state);
 }
+static void window_hide(State *s){
+    if(gtk_widget_get_visible(s->popover))gtk_widget_hide(s->popover);
+    if(s->autohide_blocked){xfce_panel_plugin_block_autohide(s->plugin,FALSE);s->autohide_blocked=FALSE;}
+}
+static gboolean window_delete(GtkWidget *w,GdkEvent *event,State *s){
+    (void)w;(void)event;window_hide(s);return TRUE;
+}
+static gboolean window_key(GtkWidget *w,GdkEventKey *event,State *s){
+    (void)w;if(event->keyval==GDK_KEY_Escape){window_hide(s);xfce_panel_plugin_focus_widget(s->plugin,s->menu);return TRUE;}return FALSE;
+}
+static void close_cb(GtkButton *b,State *s){(void)b;window_hide(s);xfce_panel_plugin_focus_widget(s->plugin,s->menu);}
+static void menu_cb(GtkButton *b,State *s){
+    (void)b;
+    if(gtk_widget_get_visible(s->popover)){window_hide(s);return;}
+    xfce_panel_plugin_block_autohide(s->plugin,TRUE);s->autohide_blocked=TRUE;
+    gtk_widget_show(s->popover);
+    gint x=0,y=0;xfce_panel_plugin_position_widget(s->plugin,s->popover,s->menu,&x,&y);
+    gtk_window_move(GTK_WINDOW(s->popover),x,y);
+    gtk_window_present(GTK_WINDOW(s->popover));
+    gtk_widget_grab_focus(s->choose);
+}
 static void free_data(XfcePanelPlugin *plugin,State *s){
-    (void)plugin;save(s);s->disposed=TRUE;s->pending=-1;
+    (void)plugin;save(s);window_hide(s);s->disposed=TRUE;s->pending=-1;
     if(s->level_timer){g_source_remove(s->level_timer);s->level_timer=0;}
     if(s->timeout){g_source_remove(s->timeout);s->timeout=0;}
     if(s->startup_timer){g_source_remove(s->startup_timer);s->startup_timer=0;}
@@ -229,11 +250,22 @@ static void construct(XfcePanelPlugin *plugin){
     s->play=gtk_button_new();s->icon=gtk_image_new_from_icon_name("media-playback-start-symbolic",GTK_ICON_SIZE_BUTTON);
     gtk_container_add(GTK_CONTAINER(s->play),s->icon);gtk_button_set_relief(GTK_BUTTON(s->play),GTK_RELIEF_NONE);
     gtk_box_pack_start(GTK_BOX(box),s->play,TRUE,TRUE,0);
-    GtkWidget *menu=gtk_menu_button_new(),*arrow=gtk_image_new_from_icon_name("pan-down-symbolic",GTK_ICON_SIZE_MENU);
+    GtkWidget *menu=gtk_button_new(),*arrow=gtk_image_new_from_icon_name("pan-down-symbolic",GTK_ICON_SIZE_MENU);s->menu=menu;
     gtk_button_set_image(GTK_BUTTON(menu),arrow);gtk_button_set_relief(GTK_BUTTON(menu),GTK_RELIEF_NONE);
     accessible(menu,"Ambient Sounds settings");gtk_widget_set_tooltip_text(menu,"Ambient Sounds settings");
     gtk_box_pack_start(GTK_BOX(box),menu,FALSE,FALSE,0);
-    s->popover=gtk_popover_new(menu);gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu),s->popover);
+    // A GtkPopover is clipped inside an external plugin's embedded X11 window.
+    // Use the panel's supported position API for a compact separate GtkWindow,
+    // compatible with Xfce 4.18 as well as 4.20.
+    s->popover=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_title(GTK_WINDOW(s->popover),"Ambient Sounds settings");
+    gtk_window_set_decorated(GTK_WINDOW(s->popover),FALSE);
+    gtk_window_set_resizable(GTK_WINDOW(s->popover),FALSE);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(s->popover),TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(s->popover),TRUE);
+    gtk_window_set_keep_above(GTK_WINDOW(s->popover),TRUE);
+    gtk_window_set_type_hint(GTK_WINDOW(s->popover),GDK_WINDOW_TYPE_HINT_DIALOG);
+    xfce_panel_plugin_take_window(plugin,GTK_WINDOW(s->popover));
     GtkWidget *content=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
     gtk_container_set_border_width(GTK_CONTAINER(content),12);
     gtk_widget_set_size_request(content,245,-1);gtk_container_add(GTK_CONTAINER(s->popover),content);
@@ -256,6 +288,11 @@ static void construct(XfcePanelPlugin *plugin){
     gtk_box_pack_start(GTK_BOX(content),s->bass,FALSE,FALSE,0);
     GtkWidget *note=gtk_label_new("Offline · Keep output comfortable.");
     gtk_label_set_xalign(GTK_LABEL(note),0);gtk_box_pack_start(GTK_BOX(content),note,FALSE,FALSE,0);
+    GtkWidget *close=gtk_button_new_with_label("Close settings");gtk_box_pack_start(GTK_BOX(content),close,FALSE,FALSE,0);
+    g_signal_connect(close,"clicked",G_CALLBACK(close_cb),s);
+    g_signal_connect(menu,"clicked",G_CALLBACK(menu_cb),s);
+    g_signal_connect(s->popover,"delete-event",G_CALLBACK(window_delete),s);
+    g_signal_connect(s->popover,"key-press-event",G_CALLBACK(window_key),s);
     g_signal_connect(s->play,"clicked",G_CALLBACK(play_cb),s);
     g_signal_connect(s->choose,"changed",G_CALLBACK(choice_cb),s);
     g_signal_connect(s->favorite,"clicked",G_CALLBACK(favorite_cb),s);
