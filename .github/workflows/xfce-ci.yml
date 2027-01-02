@@ -32,6 +32,7 @@ jobs:
           set -euo pipefail
           xfce/tests/test-renderer.sh
           python3 -B xfce/tests/test-run.py -v
+          python3 -B xfce/tests/test-strict-package.py -v
           mkdir "$RUNNER_TEMP/xfce-build" "$RUNNER_TEMP/xfce-repeat"
           xfce/build-deb.sh "$RUNNER_TEMP/xfce-build"
           xfce/build-deb.sh "$RUNNER_TEMP/xfce-repeat"
@@ -76,7 +77,7 @@ jobs:
             ${{ runner.temp }}/debian-evidence
           retention-days: 2
   publish:
-    name: Publish immutable Xfce packages
+    name: Publish verified Xfce packages
     needs: package
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -96,15 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -B xfce/tests/verify-run.py
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: xfce-package-amd64-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/candidate
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: xfce-package-arm64-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/candidate
+          python3 -B xfce/tests/verify-run.py "$RUNNER_TEMP/candidate"
       - name: Publish verified desktop namespace, never change mobile latest
         env:
           GH_TOKEN: ${{ github.token }}

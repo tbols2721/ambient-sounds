@@ -56,7 +56,7 @@ def verify(directory,v,source):
         subprocess.run(['python3','-B','xfce/tests/verify-deb.py',str(d/f'ambient-sounds-xfce_{v}_{a}.deb'),a,v,source],check=True,timeout=30)
 def release_data(tag):
     data=api('releases/tags/'+tag)
-    assert data['tag_name']==tag and not data['prerelease']
+    assert data['tag_name']==tag and not data['prerelease'] and type(data['immutable']) is bool
     assets=data['assets'];assert len({a['name'] for a in assets})==len(assets)
     expected=names(tag.removeprefix('xfce-v'))
     assert all(a['name'] in expected and 0<a['size']<=25_000_000 for a in assets)
@@ -67,6 +67,7 @@ def download(tag,filename,d):
 def check_published(tag,source):
     data=release_data(tag);v=tag.removeprefix('xfce-v')
     assert not data['draft'] and {a['name'] for a in data['assets']}==names(v)
+    print(f'Historical release {tag}: GitHub-enforced immutability={data["immutable"]}; no-overwrite policy enforced by verifier',flush=True)
     assert api('compare/'+source+'...'+SOURCE)['status'] in ('ahead','identical')
     with tempfile.TemporaryDirectory() as tmp:
         d=pathlib.Path(tmp)
@@ -140,5 +141,5 @@ def main():
         assert not finaldata['draft'] and finaldata['body'] in (body,body.removesuffix('\n'))
         assert {a['name'] for a in finaldata['assets']}==names(version)
         for a in finaldata['assets']:assert a['digest']=='sha256:'+filehash(candidate/a['name'])
-        print(finaldata['html_url'],'mobile latest remains',mobile_after,flush=True)
+        print(finaldata['html_url'],'mobile latest remains',mobile_after,'GitHub-enforced immutability=',finaldata['immutable'],'; workflow policy forbids overwrites',flush=True)
 if __name__=='__main__':main()
