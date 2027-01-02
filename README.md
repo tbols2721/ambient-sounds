@@ -6,7 +6,7 @@ Offline ambient audio for focus and relaxation. Aircraft, rail and noise soundsc
 | --- | --- | --- |
 | Android | Signed APK, latest verified release 0.2.1 | [Download APK](https://github.com/tbols2721/ambient-sounds/releases/latest) |
 | iPhone | Native SwiftUI source; unsigned compile and simulator tests, no signed iPhone release | [iPhone build guide](ios/README.md) |
-| Xfce desktop | Separate 0.1.0 source candidate; native amd64 and ARM64 package gates, publication pending | [Xfce setup and troubleshooting](xfce/README.md) |
+| Xfce desktop | Verified 0.1.0 Debian packages, both native architectures | [amd64](https://github.com/tbols2721/ambient-sounds/releases/download/xfce-v0.1.0/ambient-sounds-xfce_0.1.0_amd64.deb) · [ARM64](https://github.com/tbols2721/ambient-sounds/releases/download/xfce-v0.1.0/ambient-sounds-xfce_0.1.0_arm64.deb) · [Setup](xfce/README.md) |
 
 The Xfce release uses its own version and `xfce-v<version>` tag. It does not replace the latest Android APK. See [all releases](https://github.com/tbols2721/ambient-sounds/releases), the [mobile changelog](CHANGELOG.md) and [Xfce changelog](xfce/CHANGELOG.md).
 
@@ -26,9 +26,9 @@ Background playback uses Android's foreground media service and local media sess
 
 ## Xfce desktop
 
-When the verified desktop release is published, choose the `ambient-sounds-xfce_<version>_<architecture>.deb` matching your system. The package is planned for Ubuntu 24.04 (amd64 and ARM64, including DGX Spark) and Debian 13 (amd64). Install it yourself, then add **Ambient Sounds** to the panel. One click starts or stops, with an adjacent settings button for the sound selector, favorite, volume and bass. The desktop module has no mobile sleep timer or mobile background service.
+From [the verified desktop release](https://github.com/tbols2721/ambient-sounds/releases/tag/xfce-v0.1.0), choose the `ambient-sounds-xfce_<version>_<architecture>.deb` matching your system. The package passed native Ubuntu 24.04 amd64 and ARM64 tests (DGX Spark uses ARM64) and the same amd64 package passed Debian 13 compatibility. Install it yourself, then add **Ambient Sounds** to the panel. One click starts or stops, with an adjacent settings button for the sound selector, favorite, volume and bass. The desktop module has no mobile sleep timer or mobile background service.
 
-The [Xfce guide](xfce/README.md) gives exact installation, upgrade, uninstall, controls, troubleshooting, architecture and local build steps. The source candidate already passed an isolated Debian 13 amd64 native panel test on a synthetic audio output; hosted Ubuntu amd64/ARM64 runs and actual device playback remain separate outstanding evidence.
+The [Xfce guide](xfce/README.md) gives exact installation, upgrade, uninstall, controls, troubleshooting, architecture and local build steps. The hosted [exact main native verification](https://github.com/tbols2721/ambient-sounds/actions/runs/53228156276) passed both package builds and actual panel acceptance; the independently verified numeric draft recovery completed publication after a draft lookup error. Physical output and installation on individual devices remain unverified. The release includes [SHA256SUMS](https://github.com/tbols2721/ambient-sounds/releases/download/xfce-v0.1.0/SHA256SUMS) and [source metadata](https://github.com/tbols2721/ambient-sounds/releases/download/xfce-v0.1.0/xfce-release.json).
 
 ## Develop and verify
 

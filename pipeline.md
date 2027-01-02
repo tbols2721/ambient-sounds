@@ -29,3 +29,10 @@ The main-only publication job checks the exact push, SHA, run attempt and both s
 | Xfce publish job | Exact main push, both actual successful same-attempt native artifacts; contents:write/actions:read | Scoped GitHub workflow token only |
 
 No secret values, private signing keys, Apple account, vendor API keys or owner audio configuration belong in source, CI logs or test assets. Rerun the complete exact workflow after a transient infrastructure failure; do not bypass failed tests or reuse a mismatched job attempt. Resolve orphan tags or conflicting drafts manually with evidence; never delete or overwrite a verified historical release. See [release process](docs/releases.md) and [desktop guide](xfce/README.md).
+
+
+### Desktop draft lookup recovery
+
+The first native Xfce 0.1.0 main run [53228156276](https://github.com/tbols2721/ambient-sounds/actions/runs/53228156276) passed both native package jobs, exact artifact verification and draft creation. GitHub's release-by-tag endpoint returned HTTP 404 for the unpublished draft. The exact reserved tag and empty numeric draft were retained; an independently reviewed recovery verified the same main artifacts, uploads and downloads before publishing with `make_latest=false`. No new tag or changed package was created.
+
+Future desktop publication resolves a unique tag through the authenticated release list to its numeric release ID, and uploads/downloads assets and publishes by numeric IDs. No draft may be selected from a tag alone. Full body, target commit, asset count, bytes, checksums and mobile latest are rechecked. A read-only GitHub token can omit drafts from its release list: the Android namespace planner must continue to fail closed if any tag has no visible release, rather than guessing the missing draft is safe. The exact unchanged Android same-version planner rerun [53229460666](https://github.com/tbols2721/ambient-sounds/actions/runs/53229460666) passed after desktop publication; signer and publisher skipped. A partial or uncertain draft remains a manual-reviewed recovery case, not an invitation to clobber or delete.
