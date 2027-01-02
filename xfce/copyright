@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Ambient Sounds
+Source: https://github.com/tbols2721/ambient-sounds
+
+Files: *
+Copyright: Ambient Sounds project contributors
+License: project-source
+ This package is distributed from the original project with the project
+ owner's authorization. No new blanket license is granted by this file.
+ Refer to the source repository for applicable terms and notices.
+
+Files: usr/share/ambient-sounds-xfce/audio/*.flac
+Copyright: See bundled audio-library.md for original creator and exact attribution.
+License: CC0-1.0
+ https://creativecommons.org/publicdomain/zero/1.0/
+ The recordings are the original project's edited CC0 derivatives.
+ See the bundled audio-library.md for source identities and immutable hashes.
