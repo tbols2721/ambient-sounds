@@ -149,7 +149,7 @@ public final class DesktopPlayer {
         if(stop.get())return;
         player=command("/usr/bin/paplay","--server="+server,"--device="+device,"--raw","--format=s16le",
                 "--rate=48000","--channels=2","--client-name=Ambient Sounds","--stream-name="+sound.label,
-                "--latency-msec=80").start();
+                "--latency-msec=80","--process-time-msec=20").start();
         Ambience mixer=new Ambience(s);short[] frames=new short[960*2];byte[] out=new byte[frames.length*2];
         boolean fading=false,announced=false;int written=0;
         try(OutputStream stream=player.getOutputStream()){

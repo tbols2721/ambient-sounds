@@ -117,7 +117,7 @@ static void stop(State *s,gboolean keep_pending){
     s->stopping=TRUE;s->playing=FALSE;
     if(s->startup_timer){g_source_remove(s->startup_timer);s->startup_timer=0;}
     if(!send_command(s,"STOP\n"))kill_group_if_owned(s->child,SIGTERM);
-    if(!s->timeout)s->timeout=g_timeout_add_full(G_PRIORITY_DEFAULT,2000,timeout_stop,ref_state(s),(GDestroyNotify)unref_state);
+    if(!s->timeout)s->timeout=g_timeout_add_full(G_PRIORITY_DEFAULT,4000,timeout_stop,ref_state(s),(GDestroyNotify)unref_state);
     update(s);
 }
 static gboolean startup_timeout(gpointer data){
