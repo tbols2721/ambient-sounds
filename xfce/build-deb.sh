@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
 cd "$(dirname "$0")/.."
 out="$(realpath "${1:?existing output directory}")"
 test -d "$out"
@@ -53,6 +54,8 @@ Description: Offline Ambient Sounds plugin for the Xfce panel
  A native panel control for continuous original rail/noise and
  two verified CC0 cabin recordings. No autoplay or recording.
 CONTROL
+chmod 644 "$pkg/usr/lib/ambient-sounds-xfce/player.jar" "$pkg/usr/share/ambient-sounds-xfce/SOURCE" "$pkg/DEBIAN/control"
+find "$pkg" -type d -exec chmod 755 {} +
 find "$pkg" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 name=ambient-sounds-xfce_${version}_${arch}.deb
 test ! -e "$out/$name"
