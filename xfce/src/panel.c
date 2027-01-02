@@ -94,6 +94,7 @@ static gboolean send_command(State *s,const char *cmd){
     if(!G_IS_POLLABLE_OUTPUT_STREAM(in))return FALSE;
     GError *err=NULL;gsize len=strlen(cmd);
     gssize n=g_pollable_output_stream_write_nonblocking(G_POLLABLE_OUTPUT_STREAM(in),cmd,len,NULL,&err);
+    if(n!=(gssize)len)g_debug("Ambient Sounds: control pipe not writable");
     g_clear_error(&err);return n==(gssize)len;
 }
 static void start(State *s);
@@ -107,7 +108,7 @@ static void kill_group_if_owned(GSubprocess *child,int sig){
 }
 static gboolean timeout_stop(gpointer data){
     State *s=data;s->timeout=0;
-    if(s->child){s->failed=TRUE;kill_group_if_owned(s->child,SIGKILL);g_subprocess_force_exit(s->child);}
+    if(s->child){g_debug("Ambient Sounds: bounded stop deadline");s->failed=TRUE;kill_group_if_owned(s->child,SIGKILL);g_subprocess_force_exit(s->child);}
     return G_SOURCE_REMOVE;
 }
 static void stop(State *s,gboolean keep_pending){
@@ -141,9 +142,9 @@ static void message_read(GObject *object,GAsyncResult *result,gpointer data){
     char *line=g_data_input_stream_read_line_finish(G_DATA_INPUT_STREAM(object),result,&length,&err);
     if(!s->disposed && s->messages==G_DATA_INPUT_STREAM(object) && line){
         if(length==7&&!strcmp(line,"PLAYING")&&!s->stopping){s->playing=TRUE;if(s->startup_timer){g_source_remove(s->startup_timer);s->startup_timer=0;}}
-        else if(length==5&&!strcmp(line,"ERROR")){s->failed=TRUE;s->playing=FALSE;s->pending=-1;}
+        else if(length==5&&!strcmp(line,"ERROR")){g_debug("Ambient Sounds: renderer reported unavailable output");s->failed=TRUE;s->playing=FALSE;s->pending=-1;}
         else if(length==7&&!strcmp(line,"STOPPED")){s->playing=FALSE;}
-        else if(strcmp(line,"PLAYING")){s->failed=TRUE;stop(s,FALSE);}
+        else if(strcmp(line,"PLAYING")){g_debug("Ambient Sounds: invalid renderer status");s->failed=TRUE;stop(s,FALSE);}
         update(s);
         g_data_input_stream_read_line_async(s->messages,G_PRIORITY_DEFAULT,s->read_cancel,message_read,ref_state(s));
     }
@@ -153,7 +154,8 @@ static void child_done(GObject *object,GAsyncResult *result,gpointer data){
     State *s=data;GError *err=NULL;
     gboolean ok=g_subprocess_wait_finish(G_SUBPROCESS(object),result,&err);
     if(s->child==G_SUBPROCESS(object)){
-        if(!ok||!g_subprocess_get_successful(s->child))s->failed=TRUE;
+        if(!ok||!g_subprocess_get_successful(s->child)){g_debug("Ambient Sounds: renderer exited unsuccessfully");s->failed=TRUE;}
+        else g_debug("Ambient Sounds: renderer stopped successfully");
         if(s->timeout){g_source_remove(s->timeout);s->timeout=0;}
         if(s->startup_timer){g_source_remove(s->startup_timer);s->startup_timer=0;}
         if(s->read_cancel)g_cancellable_cancel(s->read_cancel);
